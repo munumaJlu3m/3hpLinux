@@ -1,0 +1,16 @@
+-keep class com.munumaJlu3m.linux3hp.x11.** { *; }
+-keepclassmembers class com.munumaJlu3m.linux3hp.x11.** { *; }
+-keep class com.munumaJlu3m.linux3hp.core.PtyBridge { *; }
+-keep class com.munumaJlu3m.linux3hp.core.AudioBridge { *; }
+-keep class com.github.luben.zstd.** { *; }
+-dontwarn com.github.luben.zstd.**
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.security.auth.**
+-dontwarn java.lang.management.**
+-dontwarn com.sun.jna.**
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-keep class moe.shizuku.** { *; }
+-dontwarn moe.shizuku.**
