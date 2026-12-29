@@ -12,17 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +31,6 @@ import com.munumaJlu3m.linux3hp.core.MirrorEndpoint
 import com.munumaJlu3m.linux3hp.core.MirrorKind
 import com.munumaJlu3m.linux3hp.ui.theme.LocalMonoPalette
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MirrorBenchmarkSheet(
     mirrors: List<MirrorEndpoint>,
@@ -46,30 +41,24 @@ fun MirrorBenchmarkSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalMonoPalette.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val maxLatency = mirrors.filter { it.ok && it.latencyMs > 0 }.maxOfOrNull { it.latencyMs }?.coerceAtLeast(100L) ?: 1000L
+    val maxSpeed = mirrors.filter { it.ok && it.speedKbps > 0 }.maxOfOrNull { it.speedKbps }?.coerceAtLeast(100L) ?: 1000L
+    val activeTag = stringResource(R.string.label_active)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    AppSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.mirrors_title)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 22.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = stringResource(R.string.mirrors_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.textPrimary
+                text = stringResource(R.string.label_mirror_auto_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary
             )
 
             Box(
@@ -135,7 +124,7 @@ fun MirrorBenchmarkSheet(
                                 color = palette.textPrimary
                             )
                             Text(
-                                text = mirror.kind.name + if (isSelected) " · Active" else "",
+                                text = mirror.kind.name + if (isSelected) " · $activeTag" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.textSecondary
                             )
@@ -143,15 +132,19 @@ fun MirrorBenchmarkSheet(
                         Text(
                             text = when {
                                 !mirror.tested -> "—"
-                                mirror.latencyMs > 0 && mirror.ok -> "${mirror.latencyMs} ms"
+                                mirror.ok && mirror.speedKbps >= 1024L ->
+                                    String.format(java.util.Locale.US, "%.1f MB/s · %d ms", mirror.speedKbps / 1024f, mirror.latencyMs)
+                                mirror.ok && mirror.speedKbps > 0L ->
+                                    "${mirror.speedKbps} KB/s · ${mirror.latencyMs} ms"
+                                mirror.ok && mirror.latencyMs > 0 -> "${mirror.latencyMs} ms"
                                 else -> "ERR"
                             },
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (mirror.ok) palette.textPrimary else palette.textSecondary
                         )
                     }
-                    if (mirror.ok && mirror.latencyMs > 0) {
-                        val ratio = (mirror.latencyMs.toFloat() / maxLatency.toFloat()).coerceIn(0.05f, 1f)
+                    if (mirror.ok && mirror.speedKbps > 0) {
+                        val ratio = (mirror.speedKbps.toFloat() / maxSpeed.toFloat()).coerceIn(0.05f, 1f)
                         LinearProgressIndicator(
                             progress = { ratio },
                             modifier = Modifier
@@ -159,7 +152,9 @@ fun MirrorBenchmarkSheet(
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(999.dp)),
                             color = palette.textPrimary,
-                            trackColor = palette.border
+                            trackColor = palette.border,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {}
                         )
                     }
                 }

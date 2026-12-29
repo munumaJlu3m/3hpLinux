@@ -391,7 +391,7 @@ fun WorkspaceScreen(
                                     },
                                     mainHandler
                                 )
-                                latch.await(200L, TimeUnit.MILLISECONDS)
+                                latch.await(110L, TimeUnit.MILLISECONDS)
                             }
                             if (ok && !bmp.isRecycled) bmp else {
                                 if (!bmp.isRecycled) bmp.recycle()
@@ -444,8 +444,11 @@ fun WorkspaceScreen(
                                 }
                             }
                         } else if (bsdVnc) {
-                            val bit = when (evt.button) { 2 -> 4; 3 -> 2; else -> 1 }
-                            latestVncClient.value?.sendPointerButton(bit, down)
+                            val bit = when (evt.button) { 2 -> 2; 3 -> 4; else -> 1 }
+                            latestVncClient.value?.let { c ->
+                                c.sendPointerMove((evt.normX * c.width).roundToInt(), (evt.normY * c.height).roundToInt())
+                                c.sendPointerButton(bit, down)
+                            }
                         }
                     }
                     "wheel" -> {
@@ -474,47 +477,124 @@ fun WorkspaceScreen(
                             "Tab" -> KeyEvent.KEYCODE_TAB
                             "Escape" -> KeyEvent.KEYCODE_ESCAPE
                             "Backspace" -> KeyEvent.KEYCODE_DEL
+                            "Delete" -> KeyEvent.KEYCODE_FORWARD_DEL
+                            "Insert" -> KeyEvent.KEYCODE_INSERT
+                            "Home" -> KeyEvent.KEYCODE_MOVE_HOME
+                            "End" -> KeyEvent.KEYCODE_MOVE_END
+                            "PageUp" -> KeyEvent.KEYCODE_PAGE_UP
+                            "PageDown" -> KeyEvent.KEYCODE_PAGE_DOWN
                             "ArrowUp" -> KeyEvent.KEYCODE_DPAD_UP
                             "ArrowDown" -> KeyEvent.KEYCODE_DPAD_DOWN
                             "ArrowLeft" -> KeyEvent.KEYCODE_DPAD_LEFT
                             "ArrowRight" -> KeyEvent.KEYCODE_DPAD_RIGHT
+                            "Super", "Meta" -> KeyEvent.KEYCODE_META_LEFT
+                            " ", "Space" -> KeyEvent.KEYCODE_SPACE
+                            "F1" -> KeyEvent.KEYCODE_F1
+                            "F2" -> KeyEvent.KEYCODE_F2
+                            "F3" -> KeyEvent.KEYCODE_F3
+                            "F4" -> KeyEvent.KEYCODE_F4
+                            "F5" -> KeyEvent.KEYCODE_F5
+                            "F6" -> KeyEvent.KEYCODE_F6
+                            "F7" -> KeyEvent.KEYCODE_F7
+                            "F8" -> KeyEvent.KEYCODE_F8
+                            "F9" -> KeyEvent.KEYCODE_F9
+                            "F10" -> KeyEvent.KEYCODE_F10
+                            "F12" -> KeyEvent.KEYCODE_F12
                             else -> 0
                         }
-                        if (evt.key.startsWith("ctrl_")) {
-                            val ch = evt.key.removePrefix("ctrl_").firstOrNull()?.code ?: 0
-                            if (ch in 'a'.code..'z'.code) {
-                                val ctrlByte = (ch - 'a'.code + 1).toByte()
+                        if (evt.key.startsWith("ctrl_") || evt.key.startsWith("combo_")) {
+                            val ch = evt.key.substringAfter('_').firstOrNull()?.lowercaseChar()?.code ?: 0
+                            val useCtrl = evt.key.startsWith("ctrl_") || evt.ctrl
+                            val useAlt = evt.alt
+                            val useShift = evt.shift
+                            val useMeta = evt.meta
+                            if (ch in 'a'.code..'z'.code || ch in '0'.code..'9'.code) {
+                                val kc = if (ch in 'a'.code..'z'.code) {
+                                    KeyEvent.KEYCODE_A + (ch - 'a'.code)
+                                } else {
+                                    KeyEvent.KEYCODE_0 + (ch - '0'.code)
+                                }
                                 if (!termOverlay && x11Desk) {
-                                    val kc = KeyEvent.KEYCODE_A + (ch - 'a'.code)
                                     mainHandler.post {
                                         latestX11View.value?.let { v ->
-                                            v.sendKeyEvent(0, KeyEvent.KEYCODE_CTRL_LEFT, true)
+                                            if (useCtrl) v.sendKeyEvent(0, KeyEvent.KEYCODE_CTRL_LEFT, true)
+                                            if (useAlt) v.sendKeyEvent(0, KeyEvent.KEYCODE_ALT_LEFT, true)
+                                            if (useShift) v.sendKeyEvent(0, KeyEvent.KEYCODE_SHIFT_LEFT, true)
+                                            if (useMeta) v.sendKeyEvent(0, KeyEvent.KEYCODE_META_LEFT, true)
                                             v.sendKeyEvent(0, kc, true)
                                             v.sendKeyEvent(0, kc, false)
-                                            v.sendKeyEvent(0, KeyEvent.KEYCODE_CTRL_LEFT, false)
+                                            if (useMeta) v.sendKeyEvent(0, KeyEvent.KEYCODE_META_LEFT, false)
+                                            if (useShift) v.sendKeyEvent(0, KeyEvent.KEYCODE_SHIFT_LEFT, false)
+                                            if (useAlt) v.sendKeyEvent(0, KeyEvent.KEYCODE_ALT_LEFT, false)
+                                            if (useCtrl) v.sendKeyEvent(0, KeyEvent.KEYCODE_CTRL_LEFT, false)
                                         }
                                     }
-                                } else {
-                                    sendBytes(byteArrayOf(ctrlByte))
+                                } else if (!termOverlay && bsdVnc) {
+                                    latestVncClient.value?.let { c ->
+                                        if (useCtrl) c.sendAndroidKey(KeyEvent.KEYCODE_CTRL_LEFT, 0, true)
+                                        if (useAlt) c.sendAndroidKey(KeyEvent.KEYCODE_ALT_LEFT, 0, true)
+                                        if (useShift) c.sendAndroidKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, true)
+                                        c.sendAndroidKey(kc, 0, true)
+                                        c.sendAndroidKey(kc, 0, false)
+                                        if (useShift) c.sendAndroidKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, false)
+                                        if (useAlt) c.sendAndroidKey(KeyEvent.KEYCODE_ALT_LEFT, 0, false)
+                                        if (useCtrl) c.sendAndroidKey(KeyEvent.KEYCODE_CTRL_LEFT, 0, false)
+                                    }
+                                } else if (useCtrl && ch in 'a'.code..'z'.code) {
+                                    sendBytes(byteArrayOf((ch - 'a'.code + 1).toByte()))
+                                } else if (useAlt && ch in 32..126) {
+                                    sendBytes(byteArrayOf(0x1B, ch.toByte()))
                                 }
                             }
                         } else if (code != 0) {
                             if (!termOverlay && x11Desk) {
                                 mainHandler.post {
-                                    latestX11View.value?.sendKeyEvent(0, code, evt.down)
+                                    latestX11View.value?.let { v ->
+                                        if (evt.down) {
+                                            if (evt.ctrl) v.sendKeyEvent(0, KeyEvent.KEYCODE_CTRL_LEFT, true)
+                                            if (evt.alt) v.sendKeyEvent(0, KeyEvent.KEYCODE_ALT_LEFT, true)
+                                            if (evt.shift) v.sendKeyEvent(0, KeyEvent.KEYCODE_SHIFT_LEFT, true)
+                                            if (evt.meta) v.sendKeyEvent(0, KeyEvent.KEYCODE_META_LEFT, true)
+                                        }
+                                        v.sendKeyEvent(0, code, evt.down)
+                                        if (!evt.down) {
+                                            if (evt.meta) v.sendKeyEvent(0, KeyEvent.KEYCODE_META_LEFT, false)
+                                            if (evt.shift) v.sendKeyEvent(0, KeyEvent.KEYCODE_SHIFT_LEFT, false)
+                                            if (evt.alt) v.sendKeyEvent(0, KeyEvent.KEYCODE_ALT_LEFT, false)
+                                            if (evt.ctrl) v.sendKeyEvent(0, KeyEvent.KEYCODE_CTRL_LEFT, false)
+                                        }
+                                    }
                                 }
                             } else if (!termOverlay && bsdVnc) {
-                                latestVncClient.value?.sendAndroidKey(code, 0, evt.down)
+                                latestVncClient.value?.let { c ->
+                                    if (evt.down) {
+                                        if (evt.ctrl) c.sendAndroidKey(KeyEvent.KEYCODE_CTRL_LEFT, 0, true)
+                                        if (evt.alt) c.sendAndroidKey(KeyEvent.KEYCODE_ALT_LEFT, 0, true)
+                                        if (evt.shift) c.sendAndroidKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, true)
+                                    }
+                                    c.sendAndroidKey(code, 0, evt.down)
+                                    if (!evt.down) {
+                                        if (evt.shift) c.sendAndroidKey(KeyEvent.KEYCODE_SHIFT_LEFT, 0, false)
+                                        if (evt.alt) c.sendAndroidKey(KeyEvent.KEYCODE_ALT_LEFT, 0, false)
+                                        if (evt.ctrl) c.sendAndroidKey(KeyEvent.KEYCODE_CTRL_LEFT, 0, false)
+                                    }
+                                }
                             } else if (evt.down) {
                                 val seq = when (code) {
                                     KeyEvent.KEYCODE_ENTER -> "\r"
                                     KeyEvent.KEYCODE_TAB -> "\t"
                                     KeyEvent.KEYCODE_ESCAPE -> "\u001b"
                                     KeyEvent.KEYCODE_DEL -> "\u007f"
+                                    KeyEvent.KEYCODE_FORWARD_DEL -> "\u001b[3~"
+                                    KeyEvent.KEYCODE_MOVE_HOME -> "\u001b[H"
+                                    KeyEvent.KEYCODE_MOVE_END -> "\u001b[F"
+                                    KeyEvent.KEYCODE_PAGE_UP -> "\u001b[5~"
+                                    KeyEvent.KEYCODE_PAGE_DOWN -> "\u001b[6~"
                                     KeyEvent.KEYCODE_DPAD_UP -> "\u001b[A"
                                     KeyEvent.KEYCODE_DPAD_DOWN -> "\u001b[B"
                                     KeyEvent.KEYCODE_DPAD_RIGHT -> "\u001b[C"
                                     KeyEvent.KEYCODE_DPAD_LEFT -> "\u001b[D"
+                                    KeyEvent.KEYCODE_SPACE -> " "
                                     else -> ""
                                 }
                                 if (seq.isNotEmpty()) sendBytes(seq.toByteArray())
@@ -772,7 +852,7 @@ fun WorkspaceScreen(
 
     var rootWidthPx by remember { mutableIntStateOf(0) }
     var rootHeightPx by remember { mutableIntStateOf(0) }
-    val surfaceInsets = if (fullscreenMode) WindowInsets.displayCutout else WindowInsets.safeDrawing
+    val surfaceInsets = if (fullscreenMode) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing
     val topBarInsets = if (fullscreenMode) WindowInsets.displayCutout else WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val bottomChromeInsets = if (fullscreenMode) WindowInsets.displayCutout else WindowInsets.navigationBars
 
@@ -827,7 +907,7 @@ fun WorkspaceScreen(
                 )
             }
 
-            if (x11Ready && !showTerminalOverlay) {
+            if (x11Ready && !showTerminalOverlay && !fullscreenMode) {
                 Spacer(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -835,15 +915,13 @@ fun WorkspaceScreen(
                         .windowInsetsTopHeight(topBarInsets)
                         .background(palette.background)
                 )
-                if (!fullscreenMode) {
-                    Spacer(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                            .background(palette.background)
-                    )
-                }
+                Spacer(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                        .background(palette.background)
+                )
             }
 
             if (!x11Ready && !showTerminalOverlay) {

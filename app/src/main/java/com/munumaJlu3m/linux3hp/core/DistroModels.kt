@@ -55,13 +55,20 @@ enum class DesktopEnv(val id: String, val isGraphical: Boolean) {
     CRUOR_WM("cruorwm", true)
 }
 
-enum class StarterBrowser(val id: String) {
+enum class StarterBrowser(val id: String, val isCli: Boolean = false) {
     NONE("none"),
     FIREFOX("firefox"),
     CHROMIUM("chromium"),
-    MIDORI("midori"),
     FALKON("falkon"),
-    LYNX("lynx")
+    MIDORI("midori"),
+    EPIPHANY("epiphany"),
+    QUTEBROWSER("qutebrowser"),
+    BADWOLF("badwolf"),
+    DILLO("dillo"),
+    NETSURF("netsurf"),
+    W3M("w3m", isCli = true),
+    LINKS("links", isCli = true),
+    LYNX("lynx", isCli = true)
 }
 
 enum class ShellOption(val id: String, val binaryPath: String) {
@@ -75,6 +82,15 @@ enum class TerminalOption(val id: String, val executable: String) {
     XFCE4_TERMINAL("xfce4-terminal", "xfce4-terminal"),
     ALACRITTY("alacritty", "alacritty"),
     KITTY("kitty", "kitty"),
+    FOOT("foot", "foot"),
+    WEZTERM("wezterm", "wezterm"),
+    KONSOLE("konsole", "konsole"),
+    TILIX("tilix", "tilix"),
+    TERMINATOR("terminator", "terminator"),
+    MATE_TERMINAL("mate-terminal", "mate-terminal"),
+    SAKURA("sakura", "sakura"),
+    RXVT_UNICODE("urxvt", "urxvt"),
+    ST("st", "st"),
     LXTERMINAL("lxterminal", "lxterminal"),
     XTERM("xterm", "xterm")
 }
@@ -119,6 +135,8 @@ data class GpuDriverProfile(
 enum class MirrorKind {
     LXC,
     ALPINE,
+    DEBIAN,
+    ARCH,
     FREEBSD,
     NETBSD
 }
@@ -130,6 +148,7 @@ data class MirrorEndpoint(
     val probeUrl: String,
     val kind: MirrorKind,
     val latencyMs: Long = -1L,
+    val speedKbps: Long = -1L,
     val ok: Boolean = false,
     val tested: Boolean = false
 )
@@ -407,7 +426,8 @@ data class InstallRequest(
     val qemuRamMb: Int = 1024,
     val qemuCpuCores: Int = 2,
     val bsdDisplayMode: BsdDisplayMode = BsdDisplayMode.VNC_GUI,
-    val audioEnabled: Boolean = true
+    val audioEnabled: Boolean = true,
+    val slimInstall: Boolean = true
 )
 
 data class InstalledInstance(
@@ -446,7 +466,11 @@ data class InstalledInstance(
     val vncPort: Int = 5900,
     val audioEnabled: Boolean = true,
     val isSuspended: Boolean = false,
-    val quotaExceeded: Boolean = false
+    val quotaExceeded: Boolean = false,
+    val slimInstall: Boolean = false,
+    val isCompressed: Boolean = false,
+    val compressedBytes: Long = 0L,
+    val originalDiskBytes: Long = 0L
 ) {
     val isGraphical: Boolean
         get() = if (family.isBsd) {
@@ -499,7 +523,8 @@ data class AppSettings(
     val powerProfile: PowerProfile = PowerProfile.BALANCED,
     val thermalThresholdC: Int = 42,
     val keyboardLayout: KeyboardLayoutProfile = KeyboardLayoutProfile.US,
-    val fullscreenWorkspace: Boolean = true
+    val fullscreenWorkspace: Boolean = true,
+    val autoFastestMirror: Boolean = true
 )
 
 data class ActiveSession(

@@ -13,17 +13,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,7 +41,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhantomKillerSheet(
     rootAvailable: Boolean,
@@ -55,7 +49,6 @@ fun PhantomKillerSheet(
     val palette = LocalMonoPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var refreshTick by remember { mutableIntStateOf(0) }
     var resultText by remember { mutableStateOf<String?>(null) }
 
@@ -69,28 +62,17 @@ fun PhantomKillerSheet(
         resultText = "Copied: $label"
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    AppSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.phantom_title)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 22.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = stringResource(R.string.phantom_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.textPrimary
-            )
 
             Text(
                 text = stringResource(R.string.phantom_desc),
@@ -175,7 +157,7 @@ fun PhantomKillerSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Wireless ADB (tap to copy)",
+                    text = "Wireless ADB (${stringResource(R.string.label_tap_to_copy)})",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = palette.textSecondary
                 )

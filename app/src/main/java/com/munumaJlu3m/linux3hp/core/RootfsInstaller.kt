@@ -24,7 +24,8 @@ class RootfsInstaller(
         cancelled: AtomicBoolean,
         onState: (DistroStatus, Float, String) -> Unit,
         onLog: (String) -> Unit,
-        preferredLxcBase: String = MirrorResolver.LXC_STREAMS_BASE
+        preferredLxcBase: String = MirrorResolver.LXC_STREAMS_BASE,
+        autoFastestMirror: Boolean = true
     ): InstalledInstance {
         val arch = DeviceArch.detect()
         val spec = request.spec
@@ -57,9 +58,9 @@ class RootfsInstaller(
 
         return try {
             if (spec.family.isBsd) {
-                installBsdVm(instanceId, instDir, request, arch, seccompEnabled, cancelled, onState, onLog, preferredLxcBase)
+                installBsdVm(instanceId, instDir, request, arch, seccompEnabled, cancelled, onState, onLog, preferredLxcBase, autoFastestMirror)
             } else {
-                installLinuxRootfs(instanceId, rootfs, stagingDir, request, arch, seccompEnabled, cancelled, onState, onLog, preferredLxcBase)
+                installLinuxRootfs(instanceId, rootfs, stagingDir, request, arch, seccompEnabled, cancelled, onState, onLog, preferredLxcBase, autoFastestMirror)
             }
         } catch (t: Throwable) {
             stagingDir.deleteRecursively()
@@ -79,11 +80,12 @@ class RootfsInstaller(
         cancelled: AtomicBoolean,
         onState: (DistroStatus, Float, String) -> Unit,
         onLog: (String) -> Unit,
-        preferredLxcBase: String
+        preferredLxcBase: String,
+        autoFastestMirror: Boolean
     ): InstalledInstance {
         val spec = request.spec
         onState(DistroStatus.DOWNLOADING, 0f, "${spec.name} ${spec.release}")
-        val artifact = mirrorResolver.resolve(spec, arch, preferredLxcBase)
+        val artifact = mirrorResolver.resolve(spec, arch, preferredLxcBase, autoFastestMirror)
         val dlFile = File(context.cacheDir, "downloads/$instanceId.${artifact.archiveExtension}")
         mirrorResolver.downloadUrl(
             urlString = artifact.url,
@@ -164,7 +166,8 @@ class RootfsInstaller(
         cancelled: AtomicBoolean,
         onState: (DistroStatus, Float, String) -> Unit,
         onLog: (String) -> Unit,
-        preferredLxcBase: String
+        preferredLxcBase: String,
+        autoFastestMirror: Boolean
     ): InstalledInstance {
         val spec = request.spec
         stagingDir.mkdirs()
@@ -189,7 +192,7 @@ class RootfsInstaller(
             }
         } else {
             onState(DistroStatus.DOWNLOADING, 0f, spec.release)
-            val artifact = mirrorResolver.resolve(spec, arch, preferredLxcBase)
+            val artifact = mirrorResolver.resolve(spec, arch, preferredLxcBase, autoFastestMirror)
             releaseLabel = artifact.releaseLabel.ifBlank { spec.release }
             val dlFile = File(context.cacheDir, "downloads/$instanceId.${artifact.archiveExtension}")
             mirrorResolver.downloadUrl(
@@ -223,7 +226,7 @@ class RootfsInstaller(
             stagingDir.deleteRecursively()
         }
 
-        configureBaseRootfs(spec, arch, rootfs, request)
+        configureBaseRootfs(spec, arch, rootfs, request, autoFastestMirror)
 
         val extRoot = if (request.storageLocation == StorageLocation.EXTERNAL) request.externalRootPath else null
         val setupScript = buildPackageSetupScript(request)
@@ -303,7 +306,8 @@ class RootfsInstaller(
             storageLocation = request.storageLocation,
             externalRootPath = extRoot,
             hardQuotaImage = createdExt4,
-            audioEnabled = request.audioEnabled
+            audioEnabled = request.audioEnabled,
+            slimInstall = request.slimInstall
         )
     }
 
@@ -507,7 +511,8 @@ class RootfsInstaller(
         spec: DistroSpec,
         arch: DeviceArch,
         rootfs: File,
-        request: InstallRequest
+        request: InstallRequest,
+        autoFastestMirror: Boolean = true
     ) {
         configureDnsAndHosts(rootfs)
         File(rootfs, "run/dbus").mkdirs()
@@ -542,12 +547,38 @@ class RootfsInstaller(
         )
         PtyBridge.chmodPath(bwrap.absolutePath, 0x1ED)
 
+        if (spec.family == DistroFamily.APK && autoFastestMirror && spec.id != "busybox") {
+            val fastestAlpine = runCatching {
+                MirrorBenchmark.probeFastestForKindBlocking(MirrorKind.ALPINE).firstOrNull()
+            }.getOrNull()
+            val reposFile = File(rootfs, "etc/apk/repositories")
+            if (!fastestAlpine.isNullOrBlank() && reposFile.exists()) {
+                val base = fastestAlpine.trimEnd('/')
+                val branch = if (spec.lxcRelease == "edge") "edge" else "v${spec.lxcRelease}"
+                val lines = listOf("$base/$branch/main", "$base/$branch/community")
+                reposFile.writeText(lines.joinToString("\n") + "\n")
+            }
+        }
+
         if (spec.family == DistroFamily.DEB) {
             val aptConf = File(rootfs, "etc/apt/apt.conf.d").apply { mkdirs() }
             File(aptConf, "99-3hplinux").writeText(
                 "APT::Sandbox::User \"root\";\n" +
                     "Acquire::Retries \"3\";\n"
             )
+            if (autoFastestMirror && spec.lxcAlias == "debian") {
+                val fastestDeb = runCatching {
+                    MirrorBenchmark.probeFastestForKindBlocking(MirrorKind.DEBIAN).firstOrNull()
+                }.getOrNull()
+                val sources = File(rootfs, "etc/apt/sources.list")
+                if (!fastestDeb.isNullOrBlank() && sources.exists()) {
+                    val clean = fastestDeb.trimEnd('/')
+                    val existing = sources.readText()
+                    val replaced = existing.replace("http://deb.debian.org/debian", clean)
+                        .replace("https://deb.debian.org/debian", clean)
+                    if (replaced != existing) sources.writeText(replaced)
+                }
+            }
             val sbin = File(rootfs, "usr/sbin").apply { mkdirs() }
             val policy = File(sbin, "policy-rc.d")
             policy.writeText("#!/bin/sh\nexit 101\n")
@@ -567,7 +598,15 @@ class RootfsInstaller(
             val mirrorListDir = File(rootfs, "etc/pacman.d").apply { mkdirs() }
             val mirrorFile = File(mirrorListDir, "mirrorlist")
             if (arch == DeviceArch.X86_64) {
-                mirrorFile.writeText("Server = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch\n")
+                val fastestArch = if (autoFastestMirror) {
+                    runCatching {
+                        MirrorBenchmark.probeFastestForKindBlocking(MirrorKind.ARCH).firstOrNull()
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                val base = (fastestArch ?: "https://geo.mirror.pkgbuild.com/").trimEnd('/')
+                mirrorFile.writeText("Server = $base/\$repo/os/\$arch\nServer = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch\n")
             } else {
                 mirrorFile.writeText("Server = http://mirror.archlinuxarm.org/\$arch/\$repo\n")
             }
@@ -873,7 +912,7 @@ class RootfsInstaller(
         termWrapper.writeText(
             """
             #!/bin/sh
-            for t in ${request.terminal.executable} xfce4-terminal alacritty kitty lxterminal xterm; do
+            for t in ${request.terminal.executable} xfce4-terminal alacritty kitty foot wezterm konsole tilix terminator mate-terminal sakura urxvt st lxterminal xterm; do
                 if command -v "${'$'}t" >/dev/null 2>&1; then
                     exec "${'$'}t" "${'$'}@"
                 fi
@@ -884,20 +923,28 @@ class RootfsInstaller(
         PtyBridge.chmodPath(termWrapper.absolutePath, 0x1ED)
 
         val browserCmd = when (request.browser) {
-            StarterBrowser.FIREFOX -> "firefox firefox-esr falkon chromium chromium-browser"
+            StarterBrowser.FIREFOX -> "firefox firefox-esr falkon epiphany chromium chromium-browser"
             StarterBrowser.CHROMIUM -> "chromium chromium-browser google-chrome firefox firefox-esr falkon"
-            StarterBrowser.MIDORI -> "midori falkon firefox firefox-esr chromium chromium-browser"
-            StarterBrowser.FALKON -> "falkon firefox firefox-esr chromium chromium-browser"
+            StarterBrowser.MIDORI -> "midori falkon epiphany firefox firefox-esr chromium chromium-browser"
+            StarterBrowser.FALKON -> "falkon epiphany firefox firefox-esr chromium chromium-browser"
+            StarterBrowser.EPIPHANY -> "epiphany falkon midori firefox firefox-esr chromium"
+            StarterBrowser.QUTEBROWSER -> "qutebrowser falkon firefox firefox-esr chromium"
+            StarterBrowser.BADWOLF -> "badwolf epiphany midori falkon firefox"
+            StarterBrowser.DILLO -> "dillo netsurf-gtk netsurf falkon firefox"
+            StarterBrowser.NETSURF -> "netsurf-gtk netsurf dillo falkon firefox"
+            StarterBrowser.W3M -> "w3m"
+            StarterBrowser.LINKS -> "links"
             StarterBrowser.LYNX -> "lynx"
             StarterBrowser.NONE -> ""
         }
         if (browserCmd.isNotBlank()) {
             val browserWrapper = File(rootfs, "usr/local/bin/3hp-browser")
-            val body = if (request.browser == StarterBrowser.LYNX) {
+            val body = if (request.browser.isCli) {
+                val cliBin = request.browser.id
                 """
                 #!/bin/sh
-                if command -v lynx >/dev/null 2>&1; then
-                    exec /usr/local/bin/3hp-terminal -e lynx "${'$'}@"
+                if command -v $cliBin >/dev/null 2>&1; then
+                    exec /usr/local/bin/3hp-terminal -e $cliBin "${'$'}@"
                 fi
                 exec /usr/local/bin/3hp-terminal
                 """.trimIndent() + "\n"
@@ -1168,6 +1215,7 @@ class RootfsInstaller(
     }
 
     private fun buildPackageSetupScript(request: InstallRequest): String {
+        if (request.spec.id == "busybox") return ""
         val family = request.spec.family
         val needDe = request.desktopEnv.isGraphical && request.spec.supportsGraphical
         val shellPkg = when (request.shell) {
@@ -1176,14 +1224,33 @@ class RootfsInstaller(
             ShellOption.ZSH -> "zsh"
             ShellOption.FISH -> "fish"
         }
-        val termPkg = if (needDe) request.terminal.executable else ""
+        val termPkg = if (needDe) {
+            when (request.terminal) {
+                TerminalOption.RXVT_UNICODE -> "rxvt-unicode"
+                else -> request.terminal.executable
+            }
+        } else {
+            ""
+        }
         val browserCandidates = when (request.browser) {
             StarterBrowser.NONE -> emptyList()
             StarterBrowser.FIREFOX -> listOf("firefox", "firefox-esr")
             StarterBrowser.CHROMIUM -> listOf("chromium", "chromium-browser")
-            StarterBrowser.MIDORI -> listOf("midori")
+            StarterBrowser.MIDORI -> listOf("midori", "falkon")
             StarterBrowser.FALKON -> listOf("falkon")
+            StarterBrowser.EPIPHANY -> listOf("epiphany")
+            StarterBrowser.QUTEBROWSER -> listOf("qutebrowser")
+            StarterBrowser.BADWOLF -> listOf("badwolf", "epiphany")
+            StarterBrowser.DILLO -> listOf("dillo")
+            StarterBrowser.NETSURF -> listOf("netsurf", "netsurf-gtk")
+            StarterBrowser.W3M -> listOf("w3m")
+            StarterBrowser.LINKS -> listOf("links", "links2")
             StarterBrowser.LYNX -> listOf("lynx")
+        }
+        val slimCleanup = if (request.slimInstall) {
+            " && (rm -rf /usr/share/doc/* /usr/share/man/* /usr/share/info/* /var/cache/apk/* /var/cache/apt/archives/*.deb /var/cache/pacman/pkg/* /var/cache/dnf/* /tmp/* 2>/dev/null || true)"
+        } else {
+            ""
         }
 
         val cacheRefresh =
@@ -1482,6 +1549,7 @@ class RootfsInstaller(
             DistroFamily.GENTOO, DistroFamily.SLACKWARE, DistroFamily.PLAMO,
             DistroFamily.FREEBSD, DistroFamily.NETBSD -> Unit
         }
+        if (sb.isNotEmpty()) sb.append(slimCleanup)
         return sb.toString()
     }
 
@@ -1703,10 +1771,17 @@ class RootfsInstaller(
                 }
             }
             when (request.browser) {
-                StarterBrowser.FIREFOX -> pkgs += if (isFreeBsd) "firefox" else "firefox"
+                StarterBrowser.FIREFOX -> pkgs += "firefox"
                 StarterBrowser.CHROMIUM -> pkgs += "chromium"
-                StarterBrowser.MIDORI -> pkgs += if (isFreeBsd) "falkon" else "falkon"
+                StarterBrowser.MIDORI -> pkgs += "falkon"
                 StarterBrowser.FALKON -> pkgs += "falkon"
+                StarterBrowser.EPIPHANY -> pkgs += "epiphany"
+                StarterBrowser.QUTEBROWSER -> pkgs += "qutebrowser"
+                StarterBrowser.BADWOLF -> pkgs += "badwolf"
+                StarterBrowser.DILLO -> pkgs += "dillo"
+                StarterBrowser.NETSURF -> pkgs += "netsurf"
+                StarterBrowser.W3M -> pkgs += "w3m"
+                StarterBrowser.LINKS -> pkgs += "links"
                 StarterBrowser.LYNX -> pkgs += "lynx"
                 StarterBrowser.NONE -> Unit
             }

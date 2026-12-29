@@ -10,6 +10,17 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.nio.file.Files
 
+data class StorageBreakdown(
+    val containersBytes: Long = 0L,
+    val snapshotsBytes: Long = 0L,
+    val qemuRuntimeBytes: Long = 0L,
+    val cacheBytes: Long = 0L,
+    val appCodeBytes: Long = 0L
+) {
+    val totalBytes: Long
+        get() = containersBytes + snapshotsBytes + qemuRuntimeBytes + cacheBytes + appCodeBytes
+}
+
 data class StorageVolumeOption(
     val location: StorageLocation,
     val label: String,
@@ -162,10 +173,17 @@ class StorageManager(private val context: Context) {
         }
     }
 
-    fun copyDirectoryPreservingLinks(src: File, dst: File, skipNames: Set<String> = emptySet()) {
+    fun copyDirectoryPreservingLinks(
+        src: File,
+        dst: File,
+        skipNames: Set<String> = emptySet(),
+        isCancelled: () -> Boolean = { false }
+    ) {
         if (!src.exists()) return
+        if (isCancelled()) throw InterruptedException("Cancelled")
         dst.mkdirs()
         src.listFiles()?.forEach { child ->
+            if (isCancelled()) throw InterruptedException("Cancelled")
             if (child.name in skipNames) return@forEach
             val target = File(dst, child.name)
             val srcPath = child.toPath()
@@ -174,7 +192,7 @@ class StorageManager(private val context: Context) {
                 if (Files.isSymbolicLink(target.toPath()) || target.exists()) target.deleteRecursively()
                 PtyBridge.symlinkPath(linkTarget, target.absolutePath)
             } else if (child.isDirectory) {
-                copyDirectoryPreservingLinks(child, target, skipNames)
+                copyDirectoryPreservingLinks(child, target, skipNames, isCancelled)
                 val mode = runCatching { Os.lstat(child.absolutePath).st_mode and 0x1FF }.getOrDefault(0)
                 if (mode > 0) PtyBridge.chmodPath(target.absolutePath, mode)
             } else if (child.isFile) {
@@ -187,6 +205,96 @@ class StorageManager(private val context: Context) {
                 }
             }
         }
+    }
+
+    fun computeAppStorage(
+        instances: List<InstalledInstance>,
+        runtimeEngine: RuntimeEngine
+    ): StorageBreakdown {
+        val containersBytes = instances.sumOf { inst ->
+            if (inst.isCompressed && inst.compressedBytes > 0L) inst.compressedBytes else dirSize(runtimeEngine.instanceDir(inst))
+        }
+        val snapshotsBytes = dirSize(File(context.filesDir, "snapshots"))
+        val qemuBytes = dirSize(File(context.filesDir, "qemu_runtime"))
+        val cacheBytes = dirSize(context.cacheDir) + (context.externalCacheDir?.let(::dirSize) ?: 0L)
+        val apkBytes = runCatching {
+            val src = context.applicationInfo.sourceDir
+            val splitDirs = context.applicationInfo.splitSourceDirs.orEmpty()
+            var total = File(src).length()
+            splitDirs.forEach { total += File(it).length() }
+            val driversBytes = dirSize(File(context.filesDir, "gpu_drivers"))
+            total + driversBytes
+        }.getOrDefault(0L)
+        return StorageBreakdown(
+            containersBytes = containersBytes,
+            snapshotsBytes = snapshotsBytes,
+            qemuRuntimeBytes = qemuBytes,
+            cacheBytes = cacheBytes,
+            appCodeBytes = apkBytes
+        )
+    }
+
+    fun clearAppCaches(): Long {
+        val before = dirSize(context.cacheDir) + (context.externalCacheDir?.let(::dirSize) ?: 0L)
+        runCatching { File(context.cacheDir, "downloads").deleteRecursively() }
+        runCatching { File(context.cacheDir, "sftp_upload").deleteRecursively() }
+        runCatching { File(context.cacheDir, "sftp_share").deleteRecursively() }
+        context.cacheDir.listFiles()?.forEach { f ->
+            if (f.name != "xkb") runCatching { f.deleteRecursively() }
+        }
+        context.externalCacheDir?.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        val after = dirSize(context.cacheDir) + (context.externalCacheDir?.let(::dirSize) ?: 0L)
+        return (before - after).coerceAtLeast(0L)
+    }
+
+    fun cleanInstanceCache(instance: InstalledInstance, runtimeEngine: RuntimeEngine): Long {
+        val instDir = runtimeEngine.instanceDir(instance)
+        val before = dirSize(instDir)
+        val rootfs = runtimeEngine.rootfsDir(instance)
+        val relTargets = listOf(
+            "var/cache/apk",
+            "var/cache/apt/archives",
+            "var/cache/pacman/pkg",
+            "var/cache/dnf",
+            "var/cache/yum",
+            "var/cache/zypp/packages",
+            "var/cache/xbps",
+            "root/.cache/thumbnails",
+            "tmp"
+        )
+        runCatching { File(instDir, "proot_tmp").listFiles()?.forEach { it.deleteRecursively() } }
+        if (!instance.family.isBsd && rootfs.exists()) {
+            relTargets.forEach { rel ->
+                val dir = File(rootfs, rel)
+                if (dir.exists()) {
+                    dir.listFiles()?.forEach { child ->
+                        if (rel == "tmp" && (child.name == ".X11-unix" || child.name == ".ICE-unix" || child.name == ".3hp_outbox" || child.name == "runtime-root")) {
+                            return@forEach
+                        }
+                        runCatching { child.deleteRecursively() }
+                    }
+                }
+            }
+        }
+        val after = dirSize(instDir)
+        return (before - after).coerceAtLeast(0L)
+    }
+
+    private fun dirSize(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var sum = 0L
+        val stack = ArrayDeque<File>()
+        stack.addLast(dir)
+        while (stack.isNotEmpty()) {
+            val current = stack.removeLast()
+            if (Files.isSymbolicLink(current.toPath())) continue
+            if (current.isFile) {
+                sum += current.length()
+            } else if (current.isDirectory) {
+                current.listFiles()?.forEach { stack.addLast(it) }
+            }
+        }
+        return sum
     }
 
     fun moveInstanceDirectory(src: File, dst: File): Boolean {

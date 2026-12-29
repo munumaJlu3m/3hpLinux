@@ -113,3 +113,25 @@
 | Чистая установка Alpine 3.25 · XFCE: исправленные иконки `Apps` и `Browser` | `lib3hp_faccessat.so`, `LD_PRELOAD` и `Application Finder` с иконкой браузера |
 |---|---|
 | ![XFCE Apps Fixed](docs/screens/42-xfce-immersive-apps-menu.png) | ![XFCE Shim & AppFinder](docs/screens/43-xfce-immersive-shim-appfinder.png) |
+
+## 9. Обновление v1.4.0 (AppSheet, хранилище, сжатие `.tar.zst`, 57 дистрибутивов, `/ws-input`)
+
+| Настройки `AppSheet` и занятое место (`App storage`, `Clear cache`) | Настройки на русском языке (без смешанных строк) |
+|---|---|
+| ![Settings Storage](docs/screens/45-settings-storage-app-sheet.png) | ![Settings Russian](docs/screens/46-settings-russian-clean.png) |
+
+| Вертикальный список дистрибутивов (`57` шт., `Show all (57)`) | `13` браузеров, `14` терминалов и `Compact install` |
+|---|---|
+| ![Setup Vertical 57](docs/screens/47-setup-vertical-57-distros.png) | ![Setup Browsers Terminals](docs/screens/48-setup-browsers-terminals-slim.png) |
+
+| Бенчмарк `20` зеркал по реальной скорости (`MB/s · ms`) | Меню `...` без дублей `Info`/`Stop` (чистый английский) |
+|---|---|
+| ![Mirrors Speed](docs/screens/49-mirrors-speed-benchmark.png) | ![Home Menu Dedup](docs/screens/50-home-menu-dedup-compress.png) |
+
+| Отменяемое клонирование (`Cloning` + `×`) | Сжатие `.tar.zst` (`1.28 GB → 440 MB`, `-66%`) |
+|---|---|
+| ![Clone Cancelable](docs/screens/51-home-clone-cancelable.png) | ![Distro Info Compressed](docs/screens/52-distro-info-compressed.png) |
+
+| XFCE за вырезом экрана (`layoutInDisplayCutoutMode=always`, без чёрной полосы) | Контекстное меню XFCE по живому правому клику через `ws://.../ws-input` |
+|---|---|
+| ![XFCE Cutout Edge](docs/screens/53-xfce-cutout-edge-to-edge.png) | ![Remote WS Right-Click](docs/screens/54-remote-cast-ws-rclick.jpg) |

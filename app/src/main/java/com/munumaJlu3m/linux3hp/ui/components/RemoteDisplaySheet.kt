@@ -11,22 +11,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +40,6 @@ import com.munumaJlu3m.linux3hp.core.RemoteDisplayServer
 import com.munumaJlu3m.linux3hp.core.StreamMode
 import com.munumaJlu3m.linux3hp.ui.theme.LocalMonoPalette
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteDisplaySheet(
     isRunning: Boolean,
@@ -61,7 +55,6 @@ fun RemoteDisplaySheet(
 ) {
     val palette = LocalMonoPalette.current
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var pinInput by remember(initialPin) { mutableStateOf(initialPin) }
     val ips = remember(isRunning) { RemoteDisplayServer.localIpv4Addresses() }
     val wifiUrl = "http://${ips.firstOrNull() ?: "127.0.0.1"}:$port"
@@ -73,46 +66,33 @@ fun RemoteDisplaySheet(
         cm.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    val liveTag = stringResource(R.string.label_live)
+    val offTag = stringResource(R.string.label_off_upper)
+    AppSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.cast_title),
+        headerTrailing = {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isRunning) palette.accentBg else palette.surfaceElevated)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (isRunning) "$liveTag · $viewerCount" else offTag,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isRunning) palette.accentFg else palette.textSecondary
+                )
+            }
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 22.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.cast_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (isRunning) palette.accentBg else palette.surfaceElevated)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (isRunning) "LIVE · $viewerCount" else "OFF",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isRunning) palette.accentFg else palette.textSecondary
-                    )
-                }
-            }
 
             Text(
                 text = stringResource(R.string.cast_subtitle),

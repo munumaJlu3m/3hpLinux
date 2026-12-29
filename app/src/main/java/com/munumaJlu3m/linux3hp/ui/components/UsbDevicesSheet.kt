@@ -8,17 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +35,6 @@ import com.munumaJlu3m.linux3hp.ui.theme.LocalMonoPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsbDevicesSheet(
     usbManager: UsbPassthroughManager,
@@ -48,7 +42,6 @@ fun UsbDevicesSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalMonoPalette.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var refreshTick by remember { mutableIntStateOf(0) }
     var devices by remember { mutableStateOf<List<UsbDeviceInfo>>(emptyList()) }
     var adbLive by remember { mutableStateOf(false) }
@@ -58,48 +51,33 @@ fun UsbDevicesSheet(
         adbLive = withContext(Dispatchers.IO) { usbManager.isLocalAdbListening(adbPort) }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    AppSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.usb_title),
+        headerTrailing = {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(999.dp))
+                    .clickable { refreshTick++ }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.usb_refresh),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textPrimary
+                )
+            }
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 22.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.usb_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.surfaceElevated)
-                        .border(1.dp, palette.border, RoundedCornerShape(999.dp))
-                        .clickable { refreshTick++ }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.usb_refresh),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textPrimary
-                    )
-                }
-            }
 
             Column(
                 modifier = Modifier

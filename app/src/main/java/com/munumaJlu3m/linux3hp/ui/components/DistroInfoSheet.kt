@@ -14,24 +14,19 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,7 +54,7 @@ import com.munumaJlu3m.linux3hp.core.StorageVolumeOption
 import com.munumaJlu3m.linux3hp.ui.theme.LocalMonoPalette
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DistroInfoSheet(
     instance: InstalledInstance,
@@ -74,6 +69,9 @@ fun DistroInfoSheet(
     onLaunch: (forceCli: Boolean) -> Unit,
     onStop: () -> Unit,
     onClone: () -> Unit,
+    onCompress: () -> Unit,
+    onDecompress: () -> Unit,
+    onCleanCache: () -> Unit,
     onCreateSnapshot: (String) -> Unit,
     onRestoreSnapshot: (SnapshotEntry) -> Unit,
     onDeleteSnapshot: (SnapshotEntry) -> Unit,
@@ -89,7 +87,6 @@ fun DistroInfoSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalMonoPalette.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val neverText = stringResource(R.string.stats_never)
     val unlimitedText = stringResource(R.string.quota_unlimited)
 
@@ -114,21 +111,15 @@ fun DistroInfoSheet(
     val fpsValues = resourceHistory.map { it.fps }
     val maxRam = (latestSample?.ramTotalMb ?: 4096f).coerceAtLeast(ramValues.maxOrNull() ?: 512f)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    AppSheet(
+        onDismiss = onDismiss,
+        title = instance.displayName
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 22.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
@@ -139,17 +130,19 @@ fun DistroInfoSheet(
                 DistroGlyph(distroId = instance.distroId, family = instance.family, size = 48.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = instance.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
                         text = "${instance.distroName} ${instance.release}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary
                     )
+                    if (instance.isCompressed && instance.originalDiskBytes > 0L) {
+                        val saved = (instance.originalDiskBytes - instance.compressedBytes).coerceAtLeast(0L)
+                        val pct = ((saved * 100L) / instance.originalDiskBytes).toInt().coerceIn(0, 99)
+                        Text(
+                            text = stringResource(R.string.stats_saved_fmt, formatByteSize(saved), pct),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.statusRunning
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -160,6 +153,7 @@ fun DistroInfoSheet(
                 ) {
                     Text(
                         text = when {
+                            instance.isCompressed -> stringResource(R.string.tag_compressed)
                             instance.isSuspended -> stringResource(R.string.tag_paused)
                             instance.status == DistroStatus.RUNNING -> stringResource(R.string.tag_running)
                             else -> instance.arch.prootArch
@@ -294,6 +288,21 @@ fun DistroInfoSheet(
                 ActionChip(stringResource(R.string.action_export_archive)) {
                     val safeName = instance.displayName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
                     exportLauncher.launch("$safeName.tar.zst")
+                }
+                if (instance.status != DistroStatus.RUNNING) {
+                    ActionChip(
+                        stringResource(
+                            if (instance.isCompressed) R.string.action_decompress else R.string.action_compress
+                        )
+                    ) {
+                        if (instance.isCompressed) onDecompress() else onCompress()
+                        onDismiss()
+                    }
+                    if (!instance.isCompressed && !instance.family.isBsd) {
+                        ActionChip(stringResource(R.string.action_clean_cache)) {
+                            onCleanCache()
+                        }
+                    }
                 }
             }
 
@@ -515,19 +524,21 @@ fun DistroInfoSheet(
                                 .background(palette.accentBg)
                                 .clickable {
                                     onDismiss()
-                                    onLaunch(false)
+                                    if (instance.isCompressed) onDecompress() else onLaunch(false)
                                 }
                                 .padding(vertical = 13.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = stringResource(R.string.action_launch),
+                                text = stringResource(
+                                    if (instance.isCompressed) R.string.action_decompress else R.string.action_launch
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = palette.accentFg
                             )
                         }
                     }
-                    if (instance.isReady && instance.isGraphical) {
+                    if (instance.isReady && instance.isGraphical && !instance.isCompressed) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)

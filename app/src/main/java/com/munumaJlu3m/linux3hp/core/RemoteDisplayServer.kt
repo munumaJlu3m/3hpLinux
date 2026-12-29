@@ -36,7 +36,11 @@ data class RemoteInputEvent(
     val keyCode: Int = 0,
     val key: String = "",
     val text: String = "",
-    val down: Boolean = true
+    val down: Boolean = true,
+    val ctrl: Boolean = false,
+    val alt: Boolean = false,
+    val shift: Boolean = false,
+    val meta: Boolean = false
 )
 
 class RemoteDisplayServer(
@@ -201,6 +205,12 @@ class RemoteDisplayServer(
                     client.soTimeout = 0
                     handleWebSocketH264(client, wsKey, input, output)
                 }
+                method == "GET" && path == "/ws-input" &&
+                    headers["upgrade"]?.equals("websocket", ignoreCase = true) == true -> {
+                    val wsKey = headers["sec-websocket-key"] ?: return
+                    client.soTimeout = 0
+                    handleWebSocketInputOnly(client, wsKey, input, output)
+                }
                 method == "GET" && (path == "/" || path == "/index.html") -> {
                     val html = buildViewerHtml(
                         title = sessionTitle,
@@ -258,6 +268,32 @@ class RemoteDisplayServer(
         } catch (_: Throwable) {
         } finally {
             activeSockets.remove(client)
+            runCatching { client.close() }
+        }
+    }
+
+    private fun handleWebSocketInputOnly(client: Socket, wsKey: String, input: InputStream, output: OutputStream) {
+        val accept = computeWebSocketAccept(wsKey)
+        val handshake = (
+            "HTTP/1.1 101 Switching Protocols\r\n" +
+                "Upgrade: websocket\r\n" +
+                "Connection: Upgrade\r\n" +
+                "Sec-WebSocket-Accept: $accept\r\n\r\n"
+            ).toByteArray(StandardCharsets.US_ASCII)
+        output.write(handshake)
+        output.flush()
+        val writeLock = Any()
+        try {
+            while (running.get()) {
+                val text = readWebSocketTextFrame(input) { pingPayload ->
+                    synchronized(writeLock) {
+                        writeWebSocketFrame(output, 0xA, pingPayload)
+                    }
+                } ?: break
+                dispatchInputJson(text)
+            }
+        } catch (_: Throwable) {
+        } finally {
             runCatching { client.close() }
         }
     }
@@ -398,7 +434,7 @@ class RemoteDisplayServer(
     private fun captureJpeg(): ByteArray {
         val bmp = bitmapProvider() ?: return TerminalFrameRenderer.blankPlaceholder(sessionTitle)
         return try {
-            TerminalFrameRenderer.compress(bmp, 74)
+            TerminalFrameRenderer.compress(bmp, 68)
         } finally {
             bmp.recycle()
         }
@@ -417,6 +453,7 @@ class RemoteDisplayServer(
             output.write(header)
             output.flush()
             while (running.get()) {
+                val frameStart = System.currentTimeMillis()
                 val frame = captureJpeg()
                 val partHeader = (
                     "--3hpframe\r\n" +
@@ -427,8 +464,9 @@ class RemoteDisplayServer(
                 output.write(frame)
                 output.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
                 output.flush()
-                val intervalMs = (1000L / targetFps.coerceIn(8, 30)).coerceAtLeast(33L)
-                Thread.sleep(intervalMs)
+                val intervalMs = (1000L / targetFps.coerceIn(10, 60)).coerceAtLeast(16L)
+                val waitMs = intervalMs - (System.currentTimeMillis() - frameStart)
+                if (waitMs > 1L) Thread.sleep(waitMs)
             }
         } catch (_: Throwable) {
         } finally {
@@ -449,7 +487,11 @@ class RemoteDisplayServer(
                     keyCode = json.optInt("keyCode", 0),
                     key = json.optString("key"),
                     text = json.optString("text"),
-                    down = json.optBoolean("down", true)
+                    down = json.optBoolean("down", true),
+                    ctrl = json.optBoolean("ctrl", false),
+                    alt = json.optBoolean("alt", false),
+                    shift = json.optBoolean("shift", false),
+                    meta = json.optBoolean("meta", false)
                 )
             )
         }
@@ -616,13 +658,17 @@ class RemoteDisplayServer(
 <title>3hpLinux — $safeTitle</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#000;color:#f5f5f5;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;height:100vh;display:flex;align-items:center;justify-content:center}
-#cv,#screen{max-width:100vw;max-height:100vh;width:100%;height:100%;object-fit:contain;cursor:crosshair;background:#000;user-select:none}
+body{background:#000;color:#f5f5f5;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;height:100vh;width:100vw;display:flex;align-items:center;justify-content:center;touch-action:none}
+#cv,#screen{max-width:100vw;max-height:100vh;width:100%;height:100%;object-fit:contain;cursor:crosshair;background:#000;user-select:none;touch-action:none}
 #screen{display:none}
-.hud{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center;background:rgba(16,16,16,.88);border:1px solid #2b2b2b;border-radius:999px;padding:6px 10px;backdrop-filter:blur(8px);z-index:10;white-space:nowrap}
-.hud button{background:#1d1d1d;color:#f5f5f5;border:1px solid #333;border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer}
+.hud{position:fixed;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:5px;align-items:center;background:rgba(16,16,16,.88);border:1px solid #2b2b2b;border-radius:999px;padding:5px 8px;backdrop-filter:blur(8px);z-index:10;white-space:nowrap;max-width:98vw;overflow-x:auto}
+.hud.collapsed .ext{display:none}
+.hud button{background:#1d1d1d;color:#f5f5f5;border:1px solid #333;border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
 .hud button:hover,.hud button.active{background:#fff;color:#000}
-.tag{font-size:11px;color:#bbb;padding:0 6px}
+.tag{font-size:11px;color:#bbb;padding:0 5px}
+#pasteBox{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:none;gap:6px;background:rgba(16,16,16,.94);border:1px solid #333;border-radius:16px;padding:8px;z-index:15}
+#pasteBox input{background:#111;color:#fff;border:1px solid #333;border-radius:999px;padding:7px 14px;font-size:13px;min-width:240px}
+#pasteBox button{background:#fff;color:#000;border:none;border-radius:999px;padding:7px 14px;font-weight:600;cursor:pointer}
 #pinGate{position:fixed;inset:0;background:#000;display:${if (pinRequired) "flex" else "none"};flex-direction:column;gap:14px;align-items:center;justify-content:center;z-index:20}
 #pinGate input{background:#111;color:#fff;border:1px solid #333;border-radius:999px;padding:10px 18px;font-size:16px;text-align:center}
 #pinGate button{background:#fff;color:#000;border:none;border-radius:999px;padding:10px 26px;font-weight:600;cursor:pointer}
@@ -634,46 +680,72 @@ body{background:#000;color:#f5f5f5;font-family:ui-monospace,SFMono-Regular,Menlo
   <input id="pinInput" type="password" placeholder="PIN">
   <button onclick="unlock()">Connect</button>
 </div>
-<div class="hud">
-  <span class="tag">$safeTitle</span>
+<div class="hud" id="hudBar">
+  <span class="tag ext">$safeTitle</span>
   <span class="tag" id="statsTag">INIT</span>
-  <button id="modeBtn" onclick="toggleMode()">H.264</button>
-  <button onclick="sendKey('Escape')">Esc</button>
-  <button onclick="sendKey('Tab')">Tab</button>
-  <button onclick="sendCtrl('c')">Ctrl+C</button>
-  <button onclick="sendKey('Enter')">Enter</button>
-  <button onclick="toggleFull()">Full</button>
+  <button class="ext" id="modeBtn" onclick="toggleMode()">H.264</button>
+  <button class="ext" id="rclickBtn" onclick="toggleRightMode()">LMB</button>
+  <button class="ext" onclick="sendKey('Escape')">Esc</button>
+  <button class="ext" onclick="sendKey('Tab')">Tab</button>
+  <button class="ext" onclick="sendCombo('c',true,false,false)">Ctrl+C</button>
+  <button class="ext" onclick="sendCombo('v',true,false,false)">Ctrl+V</button>
+  <button class="ext" onclick="sendKey('Tab',false,true,false)">Alt+Tab</button>
+  <button class="ext" onclick="sendKey('Super')">Super</button>
+  <button class="ext" onclick="togglePaste()">Type</button>
+  <button class="ext" onclick="toggleFull()">Full</button>
+  <button id="hudToggle" onclick="toggleHud()">−</button>
+</div>
+<div id="pasteBox">
+  <input id="pasteInput" type="text" placeholder="Text to type into session">
+  <button onclick="submitPaste()">Send</button>
+  <button onclick="togglePaste()" style="background:#222;color:#fff">×</button>
 </div>
 <canvas id="cv"></canvas>
 <img id="screen" draggable="false" alt="$safeTitle">
 <script>
-let pin='', ws=null, decoder=null, useH264=${preferH264};
+let pin='', ws=null, inputWs=null, inputRetryMs=1200, decoder=null, useH264=${preferH264}, rightMode=false, composing=false;
 let frames=0, bytes=0, lastStat=performance.now();
 const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
 const img=document.getElementById('screen');
 const statsTag=document.getElementById('statsTag');
 const modeBtn=document.getElementById('modeBtn');
+const rclickBtn=document.getElementById('rclickBtn');
+const pasteBox=document.getElementById('pasteBox');
+const pasteInput=document.getElementById('pasteInput');
 function qs(){return pin?'?pin='+encodeURIComponent(pin):'';}
+function wsProto(){return location.protocol==='https:'?'wss://':'ws://';}
 function activeEl(){return cv.style.display!=='none'?cv:img;}
 function sendInput(data){
-  if(ws && ws.readyState===1){ws.send(JSON.stringify(data));return;}
-  fetch('/input'+qs(),{method:'POST',headers:{'Content-Type':'application/json','X-3hp-Pin':pin},body:JSON.stringify(data)}).catch(()=>{});
+  const payload=JSON.stringify(data);
+  if(ws && ws.readyState===1){ws.send(payload);return;}
+  if(inputWs && inputWs.readyState===1){inputWs.send(payload);return;}
+  fetch('/input'+qs(),{method:'POST',headers:{'Content-Type':'application/json','X-3hp-Pin':pin},body:payload}).catch(()=>{});
 }
+function ensureInputWs(){
+  if(inputWs && (inputWs.readyState===0 || inputWs.readyState===1))return;
+  try{
+    inputWs=new WebSocket(wsProto()+location.host+'/ws-input'+qs());
+    inputWs.onopen=()=>{inputRetryMs=1200;};
+    inputWs.onclose=()=>{inputWs=null;if(!ws&&img.style.display==='block'){const d=inputRetryMs;inputRetryMs=Math.min(5000,Math.round(inputRetryMs*1.6));setTimeout(ensureInputWs,d);}};
+  }catch(e){}
+}
+function closeInputWs(){if(inputWs){try{inputWs.close();}catch(e){}inputWs=null;}}
 function startMjpeg(){
   if(ws){try{ws.close();}catch(e){}ws=null;}
   if(decoder){try{decoder.close();}catch(e){}decoder=null;}
   cv.style.display='none';img.style.display='block';
-  modeBtn.textContent='MJPEG';statsTag.textContent='MJPEG';
+  modeBtn.textContent='MJPEG';statsTag.textContent='MJPEG+WS';
+  ensureInputWs();
   img.src='/stream'+qs();
 }
 function startH264(){
   if(!('VideoDecoder' in window) || !window.isSecureContext){startMjpeg();return;}
+  closeInputWs();
   if(ws){try{ws.close();}catch(e){}ws=null;}
   if(decoder){try{decoder.close();}catch(e){}decoder=null;}
   img.src='';img.style.display='none';cv.style.display='block';
   modeBtn.textContent='H.264';statsTag.textContent='H.264';
-  const proto=location.protocol==='https:'?'wss://':'ws://';
-  ws=new WebSocket(proto+location.host+'/ws'+qs());
+  ws=new WebSocket(wsProto()+location.host+'/ws'+qs());
   ws.binaryType='arraybuffer';
   ws.onmessage=ev=>{
     if(typeof ev.data==='string'){
@@ -717,6 +789,11 @@ function startH264(){
   ws.onerror=()=>startMjpeg();
 }
 function toggleMode(){useH264=!useH264;if(useH264)startH264();else startMjpeg();}
+function toggleRightMode(){rightMode=!rightMode;rclickBtn.textContent=rightMode?'RMB':'LMB';rclickBtn.classList.toggle('active',rightMode);}
+function toggleHud(){const b=document.getElementById('hudBar');b.classList.toggle('collapsed');document.getElementById('hudToggle').textContent=b.classList.contains('collapsed')?'+':'−';}
+function togglePaste(){const open=pasteBox.style.display!=='flex';pasteBox.style.display=open?'flex':'none';if(open)pasteInput.focus();}
+function submitPaste(){if(pasteInput.value){sendInput({type:'text',text:pasteInput.value});pasteInput.value='';}pasteBox.style.display='none';}
+pasteInput.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();submitPaste();}else if(e.key==='Escape'){pasteBox.style.display='none';}});
 function start(){if(useH264)startH264();else startMjpeg();}
 function unlock(){pin=document.getElementById('pinInput').value||'';document.getElementById('pinGate').style.display='none';start();}
 function norm(e){
@@ -729,25 +806,77 @@ function norm(e){
   const offX=r.left+(r.width-drawW)/2, offY=r.top+(r.height-drawH)/2;
   return {x:Math.max(0,Math.min(1,(e.clientX-offX)/Math.max(1,drawW))),y:Math.max(0,Math.min(1,(e.clientY-offY)/Math.max(1,drawH)))};
 }
+function mapBtn(e){
+  if(e.button===2)return 3;
+  if(e.button===1)return 2;
+  return rightMode?3:1;
+}
 function attachPointer(el){
-  let lastMove=0;
-  el.addEventListener('mousemove',e=>{const n=Date.now();if(n-lastMove<16)return;lastMove=n;const p=norm(e);sendInput({type:'move',x:p.x,y:p.y});});
-  el.addEventListener('mousedown',e=>{e.preventDefault();const p=norm(e);const b=e.button===2?2:(e.button===1?4:1);sendInput({type:'down',x:p.x,y:p.y,button:b});});
-  el.addEventListener('mouseup',e=>{const p=norm(e);const b=e.button===2?2:(e.button===1?4:1);sendInput({type:'up',x:p.x,y:p.y,button:b});});
+  let lastMove=0, downBtn=0;
+  el.addEventListener('pointerdown',e=>{
+    if(pasteBox.style.display==='flex')return;
+    e.preventDefault();
+    try{el.setPointerCapture(e.pointerId);}catch(err){}
+    const p=norm(e);
+    downBtn=mapBtn(e);
+    sendInput({type:'move',x:p.x,y:p.y});
+    sendInput({type:'down',x:p.x,y:p.y,button:downBtn});
+  },{passive:false});
+  el.addEventListener('pointermove',e=>{
+    const n=performance.now();
+    if(n-lastMove<10)return;
+    lastMove=n;
+    const p=norm(e);
+    sendInput({type:'move',x:p.x,y:p.y});
+  },{passive:true});
+  el.addEventListener('pointerup',e=>{
+    e.preventDefault();
+    const p=norm(e);
+    const b=downBtn||mapBtn(e);
+    downBtn=0;
+    sendInput({type:'move',x:p.x,y:p.y});
+    sendInput({type:'up',x:p.x,y:p.y,button:b});
+  },{passive:false});
+  el.addEventListener('pointercancel',e=>{
+    if(downBtn){const p=norm(e);sendInput({type:'up',x:p.x,y:p.y,button:downBtn});downBtn=0;}
+  });
   el.addEventListener('contextmenu',e=>e.preventDefault());
   el.addEventListener('wheel',e=>{e.preventDefault();sendInput({type:'wheel',up:e.deltaY<0});},{passive:false});
 }
 attachPointer(cv);attachPointer(img);
+window.addEventListener('paste',e=>{
+  if(document.activeElement===pasteInput||document.getElementById('pinGate').style.display!=='none')return;
+  const txt=e.clipboardData?e.clipboardData.getData('text'):'';
+  if(txt){e.preventDefault();sendInput({type:'text',text:txt});}
+});
+window.addEventListener('compositionstart',()=>{composing=true;});
+window.addEventListener('compositionend',e=>{
+  composing=false;
+  if(document.activeElement===pasteInput||document.getElementById('pinGate').style.display!=='none')return;
+  if(e.data)sendInput({type:'text',text:e.data});
+});
 window.addEventListener('keydown',e=>{
   if(document.getElementById('pinGate').style.display!=='none')return;
+  if(document.activeElement===pasteInput)return;
+  if(composing||e.key==='Process'||e.key==='Dead')return;
   if(e.key==='F11')return;
+  if(e.key==='Control'||e.key==='Alt'||e.key==='Shift'||e.key==='Meta')return;
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&!e.altKey&&!e.shiftKey){return;}
   e.preventDefault();
-  if(e.ctrlKey&&e.key.length===1){sendCtrl(e.key.toLowerCase());return;}
+  if(e.ctrlKey||e.altKey||e.metaKey){
+    if(e.key.length===1){
+      sendInput({type:'key',key:'combo_'+e.key.toLowerCase(),down:true,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,meta:e.metaKey});
+    }else{
+      sendInput({type:'key',key:e.key,down:true,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,meta:e.metaKey});
+      sendInput({type:'key',key:e.key,down:false,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,meta:e.metaKey});
+    }
+    return;
+  }
   if(e.key.length===1){sendInput({type:'text',text:e.key});}
   else{sendInput({type:'key',key:e.key,down:true});sendInput({type:'key',key:e.key,down:false});}
 });
-function sendKey(k){sendInput({type:'key',key:k,down:true});sendInput({type:'key',key:k,down:false});}
-function sendCtrl(ch){sendInput({type:'key',key:'ctrl_'+ch,down:true});}
+function sendKey(k,c=false,a=false,s=false){sendInput({type:'key',key:k,down:true,ctrl:c,alt:a,shift:s});sendInput({type:'key',key:k,down:false,ctrl:c,alt:a,shift:s});}
+function sendCombo(ch,c=false,a=false,s=false){sendInput({type:'key',key:'combo_'+ch,down:true,ctrl:c,alt:a,shift:s});}
 function toggleFull(){if(!document.fullscreenElement)document.documentElement.requestFullscreen().catch(()=>{});else document.exitFullscreen().catch(()=>{});}
 ${if (pinRequired) "" else "start();"}
 </script>

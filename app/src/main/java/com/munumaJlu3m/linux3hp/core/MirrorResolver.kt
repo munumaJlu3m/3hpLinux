@@ -14,7 +14,8 @@ class MirrorResolver {
     fun resolve(
         spec: DistroSpec,
         arch: DeviceArch,
-        preferredLxcBase: String = LXC_STREAMS_BASE
+        preferredLxcBase: String = LXC_STREAMS_BASE,
+        autoFastestMirror: Boolean = true
     ): ResolvedArtifact {
         if (spec.isBuiltIn) {
             val assetPath = "rootfs/alpine-${arch.alpineAssetArch}.tgz"
@@ -30,7 +31,13 @@ class MirrorResolver {
 
         if (spec.family == DistroFamily.FREEBSD) {
             val rel = spec.lxcRelease
-            val url = "$FREEBSD_VM_BASE/$rel/${arch.freebsdDirArch}/Latest/" +
+            val freebsdBase = if (autoFastestMirror) {
+                MirrorBenchmark.probeFastestForKindBlocking(MirrorKind.FREEBSD).firstOrNull()?.trimEnd('/')
+                    ?: FREEBSD_VM_BASE
+            } else {
+                FREEBSD_VM_BASE
+            }
+            val url = "$freebsdBase/$rel/${arch.freebsdDirArch}/Latest/" +
                 "FreeBSD-$rel-${arch.freebsdArch}-ufs.qcow2.xz"
             return ResolvedArtifact(
                 url = url,
@@ -42,7 +49,11 @@ class MirrorResolver {
             )
         }
 
-        val lxcBases = MirrorBenchmark.lxcFallbackUrls(preferredLxcBase)
+        val lxcBases = if (autoFastestMirror) {
+            (MirrorBenchmark.probeFastestForKindBlocking(MirrorKind.LXC) + MirrorBenchmark.lxcFallbackUrls(preferredLxcBase)).distinct()
+        } else {
+            MirrorBenchmark.lxcFallbackUrls(preferredLxcBase)
+        }
         var lastError: Throwable? = null
         for (base in lxcBases) {
             try {
@@ -74,11 +85,17 @@ class MirrorResolver {
         }
 
         if (spec.family == DistroFamily.NETBSD) {
+            val netbsdBase = if (autoFastestMirror) {
+                MirrorBenchmark.probeFastestForKindBlocking(MirrorKind.NETBSD).firstOrNull()?.trimEnd('/')
+                    ?: NETBSD_CDN_BASE
+            } else {
+                NETBSD_CDN_BASE
+            }
             val fallbackUrl = when (arch) {
                 DeviceArch.ARM64 ->
-                    "$NETBSD_CDN_BASE/NetBSD-${spec.lxcRelease}/evbarm-aarch64/binary/gzimg/arm64.img.gz"
+                    "$netbsdBase/NetBSD-${spec.lxcRelease}/evbarm-aarch64/binary/gzimg/arm64.img.gz"
                 DeviceArch.X86_64 ->
-                    "$NETBSD_CDN_BASE/NetBSD-${spec.lxcRelease}/images/NetBSD-${spec.lxcRelease}-amd64-live.img.gz"
+                    "$netbsdBase/NetBSD-${spec.lxcRelease}/images/NetBSD-${spec.lxcRelease}-amd64-live.img.gz"
             }
             return ResolvedArtifact(
                 url = fallbackUrl,

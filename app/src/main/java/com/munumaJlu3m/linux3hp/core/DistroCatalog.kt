@@ -17,6 +17,55 @@ object DistroCatalog {
             isBuiltIn = true
         ),
         DistroSpec(
+            id = "alpine_324",
+            name = "Alpine Linux",
+            release = "3.24",
+            shortCode = "ALP",
+            family = DistroFamily.APK,
+            category = DistroCategory.MINIMAL,
+            lxcAlias = "alpine",
+            lxcRelease = "3.24",
+            approxCliMb = 8,
+            approxDesktopMb = 480
+        ),
+        DistroSpec(
+            id = "alpine_323",
+            name = "Alpine Linux",
+            release = "3.23",
+            shortCode = "ALP",
+            family = DistroFamily.APK,
+            category = DistroCategory.MINIMAL,
+            lxcAlias = "alpine",
+            lxcRelease = "3.23",
+            approxCliMb = 8,
+            approxDesktopMb = 470
+        ),
+        DistroSpec(
+            id = "alpine_322",
+            name = "Alpine Linux",
+            release = "3.22",
+            shortCode = "ALP",
+            family = DistroFamily.APK,
+            category = DistroCategory.MINIMAL,
+            lxcAlias = "alpine",
+            lxcRelease = "3.22",
+            approxCliMb = 8,
+            approxDesktopMb = 460
+        ),
+        DistroSpec(
+            id = "busybox",
+            name = "BusyBox",
+            release = "1.38.0",
+            shortCode = "BBX",
+            family = DistroFamily.APK,
+            category = DistroCategory.MINIMAL,
+            lxcAlias = "busybox",
+            lxcRelease = "1.38.0",
+            approxCliMb = 2,
+            approxDesktopMb = 2,
+            supportsGraphical = false
+        ),
+        DistroSpec(
             id = "ubuntu_noble",
             name = "Ubuntu",
             release = "24.04 Noble",
@@ -175,6 +224,45 @@ object DistroCatalog {
             supportsArm64 = false
         ),
         DistroSpec(
+            id = "mint_zara",
+            name = "Linux Mint",
+            release = "22.2 Zara",
+            shortCode = "MNT",
+            family = DistroFamily.DEB,
+            category = DistroCategory.DEBIAN_BASED,
+            lxcAlias = "mint",
+            lxcRelease = "zara",
+            approxCliMb = 208,
+            approxDesktopMb = 1410,
+            supportsArm64 = false
+        ),
+        DistroSpec(
+            id = "mint_xia",
+            name = "Linux Mint",
+            release = "22.1 Xia",
+            shortCode = "MNT",
+            family = DistroFamily.DEB,
+            category = DistroCategory.DEBIAN_BASED,
+            lxcAlias = "mint",
+            lxcRelease = "xia",
+            approxCliMb = 206,
+            approxDesktopMb = 1405,
+            supportsArm64 = false
+        ),
+        DistroSpec(
+            id = "mint_virginia",
+            name = "Linux Mint",
+            release = "21.3 Virginia",
+            shortCode = "MNT",
+            family = DistroFamily.DEB,
+            category = DistroCategory.DEBIAN_BASED,
+            lxcAlias = "mint",
+            lxcRelease = "virginia",
+            approxCliMb = 200,
+            approxDesktopMb = 1380,
+            supportsArm64 = false
+        ),
+        DistroSpec(
             id = "rocky_10",
             name = "Rocky Linux",
             release = "10",
@@ -199,6 +287,18 @@ object DistroCatalog {
             approxDesktopMb = 1120
         ),
         DistroSpec(
+            id = "rocky_8",
+            name = "Rocky Linux",
+            release = "8",
+            shortCode = "RCK",
+            family = DistroFamily.DNF,
+            category = DistroCategory.RPM_BASED,
+            lxcAlias = "rockylinux",
+            lxcRelease = "8",
+            approxCliMb = 155,
+            approxDesktopMb = 1090
+        ),
+        DistroSpec(
             id = "almalinux_10",
             name = "AlmaLinux",
             release = "10",
@@ -221,6 +321,18 @@ object DistroCatalog {
             lxcRelease = "9",
             approxCliMb = 160,
             approxDesktopMb = 1120
+        ),
+        DistroSpec(
+            id = "almalinux_8",
+            name = "AlmaLinux",
+            release = "8",
+            shortCode = "ALM",
+            family = DistroFamily.DNF,
+            category = DistroCategory.RPM_BASED,
+            lxcAlias = "almalinux",
+            lxcRelease = "8",
+            approxCliMb = 155,
+            approxDesktopMb = 1090
         ),
         DistroSpec(
             id = "centos_10",
@@ -271,6 +383,18 @@ object DistroCatalog {
             approxDesktopMb = 1150
         ),
         DistroSpec(
+            id = "oracle_8",
+            name = "Oracle Linux",
+            release = "8",
+            shortCode = "ORL",
+            family = DistroFamily.DNF,
+            category = DistroCategory.RPM_BASED,
+            lxcAlias = "oracle",
+            lxcRelease = "8",
+            approxCliMb = 165,
+            approxDesktopMb = 1120
+        ),
+        DistroSpec(
             id = "openeuler",
             name = "openEuler",
             release = "24.03",
@@ -318,6 +442,18 @@ object DistroCatalog {
             lxcRelease = "16.0",
             approxCliMb = 135,
             approxDesktopMb = 1080
+        ),
+        DistroSpec(
+            id = "opensuse_161",
+            name = "openSUSE",
+            release = "16.1",
+            shortCode = "SUS",
+            family = DistroFamily.ZYPPER,
+            category = DistroCategory.RPM_BASED,
+            lxcAlias = "opensuse",
+            lxcRelease = "16.1",
+            approxCliMb = 138,
+            approxDesktopMb = 1100
         ),
         DistroSpec(
             id = "voidlinux",
@@ -393,6 +529,18 @@ object DistroCatalog {
             approxDesktopMb = 1020
         ),
         DistroSpec(
+            id = "alt_sisyphus",
+            name = "ALT Linux",
+            release = "Sisyphus",
+            shortCode = "ALT",
+            family = DistroFamily.ALT_APT,
+            category = DistroCategory.ROLLING,
+            lxcAlias = "alt",
+            lxcRelease = "Sisyphus",
+            approxCliMb = 150,
+            approxDesktopMb = 1040
+        ),
+        DistroSpec(
             id = "alpine_edge",
             name = "Alpine Linux",
             release = "Edge",
@@ -418,6 +566,19 @@ object DistroCatalog {
             supportsArm64 = false
         ),
         DistroSpec(
+            id = "slackware_current",
+            name = "Slackware",
+            release = "Current",
+            shortCode = "SLK",
+            family = DistroFamily.SLACKWARE,
+            category = DistroCategory.ROLLING,
+            lxcAlias = "slackware",
+            lxcRelease = "current",
+            approxCliMb = 250,
+            approxDesktopMb = 1150,
+            supportsArm64 = false
+        ),
+        DistroSpec(
             id = "plamo",
             name = "Plamo Linux",
             release = "8.x",
@@ -428,6 +589,19 @@ object DistroCatalog {
             lxcRelease = "8.x",
             approxCliMb = 160,
             approxDesktopMb = 860,
+            supportsArm64 = false
+        ),
+        DistroSpec(
+            id = "plamo_9",
+            name = "Plamo Linux",
+            release = "9.x",
+            shortCode = "PLM",
+            family = DistroFamily.PLAMO,
+            category = DistroCategory.MINIMAL,
+            lxcAlias = "plamo",
+            lxcRelease = "9.x",
+            approxCliMb = 165,
+            approxDesktopMb = 890,
             supportsArm64 = false
         ),
         DistroSpec(
@@ -444,6 +618,19 @@ object DistroCatalog {
             supportsGraphical = false
         ),
         DistroSpec(
+            id = "openwrt_snapshot",
+            name = "OpenWrt",
+            release = "Snapshot",
+            shortCode = "WRT",
+            family = DistroFamily.OPKG,
+            category = DistroCategory.MINIMAL,
+            lxcAlias = "openwrt",
+            lxcRelease = "snapshot",
+            approxCliMb = 15,
+            approxDesktopMb = 15,
+            supportsGraphical = false
+        ),
+        DistroSpec(
             id = "freebsd_15",
             name = "FreeBSD",
             release = "15.2-RELEASE",
@@ -454,6 +641,19 @@ object DistroCatalog {
             lxcRelease = "15.2-RELEASE",
             approxCliMb = 580,
             approxDesktopMb = 1650,
+            supportsGraphical = true
+        ),
+        DistroSpec(
+            id = "freebsd_151",
+            name = "FreeBSD",
+            release = "15.1-RELEASE",
+            shortCode = "FBSD",
+            family = DistroFamily.FREEBSD,
+            category = DistroCategory.BSD,
+            lxcAlias = "freebsd",
+            lxcRelease = "15.1-RELEASE",
+            approxCliMb = 570,
+            approxDesktopMb = 1640,
             supportsGraphical = true
         ),
         DistroSpec(
@@ -470,6 +670,19 @@ object DistroCatalog {
             supportsGraphical = true
         ),
         DistroSpec(
+            id = "freebsd_144",
+            name = "FreeBSD",
+            release = "14.4-RELEASE",
+            shortCode = "FBSD",
+            family = DistroFamily.FREEBSD,
+            category = DistroCategory.BSD,
+            lxcAlias = "freebsd",
+            lxcRelease = "14.4-RELEASE",
+            approxCliMb = 530,
+            approxDesktopMb = 1580,
+            supportsGraphical = true
+        ),
+        DistroSpec(
             id = "netbsd_11",
             name = "NetBSD",
             release = "11.1",
@@ -480,6 +693,19 @@ object DistroCatalog {
             lxcRelease = "11.1",
             approxCliMb = 420,
             approxDesktopMb = 1400,
+            supportsGraphical = true
+        ),
+        DistroSpec(
+            id = "netbsd_110",
+            name = "NetBSD",
+            release = "11.0",
+            shortCode = "NBSD",
+            family = DistroFamily.NETBSD,
+            category = DistroCategory.BSD,
+            lxcAlias = "netbsd",
+            lxcRelease = "11.0",
+            approxCliMb = 415,
+            approxDesktopMb = 1380,
             supportsGraphical = true
         )
     )

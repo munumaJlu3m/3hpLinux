@@ -8,24 +8,28 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.munumaJlu3m.linux3hp.R
 import com.munumaJlu3m.linux3hp.core.AppLanguage
@@ -34,20 +38,25 @@ import com.munumaJlu3m.linux3hp.core.FontProfile
 import com.munumaJlu3m.linux3hp.core.GpuBackend
 import com.munumaJlu3m.linux3hp.core.HardwareKeyBinding
 import com.munumaJlu3m.linux3hp.core.HidpiProfile
+import com.munumaJlu3m.linux3hp.core.InputMode
 import com.munumaJlu3m.linux3hp.core.KeyboardLayoutProfile
 import com.munumaJlu3m.linux3hp.core.PowerProfile
-import com.munumaJlu3m.linux3hp.core.ThermalSnapshot
-import com.munumaJlu3m.linux3hp.core.InputMode
 import com.munumaJlu3m.linux3hp.core.RuntimeBackend
+import com.munumaJlu3m.linux3hp.core.StorageBreakdown
 import com.munumaJlu3m.linux3hp.core.ThemeMode
+import com.munumaJlu3m.linux3hp.core.ThermalSnapshot
 import com.munumaJlu3m.linux3hp.ui.theme.LocalMonoPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     settings: AppSettings,
     rootAvailable: Boolean,
     thermalSnapshot: ThermalSnapshot,
+    computeStorage: () -> StorageBreakdown,
+    onClearCache: ((Long) -> Unit) -> Unit,
     onUpdate: ((AppSettings) -> AppSettings) -> Unit,
     onOpenGpuDrivers: () -> Unit,
     onOpenMirrors: () -> Unit,
@@ -58,9 +67,17 @@ fun SettingsSheet(
     onDismiss: () -> Unit
 ) {
     val palette = LocalMonoPalette.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var storageTick by remember { mutableIntStateOf(0) }
+    var storage by remember { mutableStateOf(StorageBreakdown()) }
+    var cacheNote by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(storageTick) {
+        storage = withContext(Dispatchers.IO) { computeStorage() }
+    }
+
+    val offLabel = stringResource(R.string.label_off)
     val bindingOptions = listOf(
-        HardwareKeyBinding.NONE to "Off",
+        HardwareKeyBinding.NONE to offLabel,
         HardwareKeyBinding.CTRL_C to "Ctrl+C",
         HardwareKeyBinding.TAB to "Tab",
         HardwareKeyBinding.ESC to "Esc",
@@ -72,47 +89,110 @@ fun SettingsSheet(
         HardwareKeyBinding.SCROLL_DOWN to "Scr↓"
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    val rootBadge = stringResource(if (rootAvailable) R.string.root_detected else R.string.root_unavailable)
+
+    AppSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.settings_title),
+        headerTrailing = {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(100.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(100.dp))
+                    .padding(horizontal = 11.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = rootBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (rootAvailable) palette.statusRunning else palette.textSecondary
+                )
+            }
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(palette.surfaceElevated)
-                        .border(1.dp, palette.border, RoundedCornerShape(100.dp))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = stringResource(
-                            if (rootAvailable) R.string.root_detected else R.string.root_unavailable
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (rootAvailable) palette.statusRunning else palette.textSecondary
+                        text = stringResource(R.string.settings_storage_usage),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textSecondary
                     )
+                    Text(
+                        text = formatByteSize(storage.totalBytes),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary
+                    )
+                }
+                val totalSafe = storage.totalBytes.coerceAtLeast(1L).toFloat()
+                LinearProgressIndicator(
+                    progress = { (storage.containersBytes / totalSafe).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(100.dp)),
+                    color = palette.textPrimary,
+                    trackColor = palette.border,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {}
+                )
+                StorageStatRow(stringResource(R.string.settings_storage_containers), formatByteSize(storage.containersBytes))
+                StorageStatRow(stringResource(R.string.settings_storage_snapshots), formatByteSize(storage.snapshotsBytes))
+                if (storage.qemuRuntimeBytes > 0L) {
+                    StorageStatRow(stringResource(R.string.settings_storage_qemu), formatByteSize(storage.qemuRuntimeBytes))
+                }
+                StorageStatRow(stringResource(R.string.settings_storage_cache), formatByteSize(storage.cacheBytes))
+                StorageStatRow(stringResource(R.string.settings_storage_app), formatByteSize(storage.appCodeBytes))
+                val clearedTemplate = stringResource(R.string.settings_cache_cleared)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = cacheNote.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(palette.surface)
+                            .border(1.dp, palette.border, RoundedCornerShape(100.dp))
+                            .clickable {
+                                onClearCache { freed ->
+                                    cacheNote = String.format(clearedTemplate, formatByteSize(freed))
+                                    storageTick++
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_clear_cache),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textPrimary
+                        )
+                    }
                 }
             }
 
@@ -225,6 +305,12 @@ fun SettingsSheet(
             )
 
             SettingsSwitchRow(
+                label = stringResource(R.string.settings_auto_fastest_mirror),
+                checked = settings.autoFastestMirror,
+                onCheckedChange = { enabled -> onUpdate { it.copy(autoFastestMirror = enabled) } }
+            )
+
+            SettingsSwitchRow(
                 label = stringResource(R.string.settings_clipboard),
                 checked = settings.clipboardSync,
                 onCheckedChange = { enabled -> onUpdate { it.copy(clipboardSync = enabled) } }
@@ -233,10 +319,10 @@ fun SettingsSheet(
             FlowOptionGroup(
                 title = stringResource(R.string.settings_hidpi_profile),
                 options = listOf(
-                    HidpiProfile.AUTO to "Auto",
-                    HidpiProfile.PHONE to "Phone",
-                    HidpiProfile.TABLET to "Tablet",
-                    HidpiProfile.EXTERNAL_MONITOR to "Monitor",
+                    HidpiProfile.AUTO to stringResource(R.string.label_auto),
+                    HidpiProfile.PHONE to stringResource(R.string.label_phone),
+                    HidpiProfile.TABLET to stringResource(R.string.label_tablet),
+                    HidpiProfile.EXTERNAL_MONITOR to stringResource(R.string.label_monitor),
                     HidpiProfile.CUSTOM to "${settings.displayScalePercent}%"
                 ),
                 selected = settings.hidpiProfile,
@@ -246,9 +332,9 @@ fun SettingsSheet(
             FlowOptionGroup(
                 title = stringResource(R.string.settings_font_profile),
                 options = listOf(
-                    FontProfile.COMPACT to "Compact",
-                    FontProfile.STANDARD to "Standard",
-                    FontProfile.COMFORTABLE to "Comfort",
+                    FontProfile.COMPACT to stringResource(R.string.label_compact),
+                    FontProfile.STANDARD to stringResource(R.string.label_standard),
+                    FontProfile.COMFORTABLE to stringResource(R.string.label_comfort),
                     FontProfile.HIDPI_EXTERNAL to "HiDPI"
                 ),
                 selected = settings.fontProfile,
@@ -262,7 +348,7 @@ fun SettingsSheet(
             )
             SettingsActionRow(
                 label = stringResource(R.string.mirrors_title),
-                value = "Benchmark",
+                value = stringResource(R.string.label_benchmark),
                 onClick = onOpenMirrors
             )
             SettingsActionRow(
@@ -281,9 +367,9 @@ fun SettingsSheet(
             OptionGroup(
                 title = stringResource(R.string.settings_power_profile),
                 options = listOf(
-                    PowerProfile.PERFORMANCE to "Perf",
-                    PowerProfile.BALANCED to "Balanced",
-                    PowerProfile.BATTERY_SAVER to "Saver"
+                    PowerProfile.PERFORMANCE to stringResource(R.string.label_perf),
+                    PowerProfile.BALANCED to stringResource(R.string.label_balanced),
+                    PowerProfile.BATTERY_SAVER to stringResource(R.string.label_saver)
                 ),
                 selected = settings.powerProfile,
                 onSelect = { p -> onUpdate { it.copy(powerProfile = p) } }
@@ -295,7 +381,7 @@ fun SettingsSheet(
                 selected = settings.thermalThresholdC,
                 onSelect = { t -> onUpdate { it.copy(thermalThresholdC = t) } },
                 trailingHint = if (thermalSnapshot.batteryTempC > 0f) {
-                    "${"%.1f".format(thermalSnapshot.batteryTempC)}°C"
+                    "${String.format(Locale.US, "%.1f", thermalSnapshot.batteryTempC)}°C"
                 } else {
                     null
                 }
@@ -308,7 +394,7 @@ fun SettingsSheet(
             )
             SettingsActionRow(
                 label = stringResource(R.string.doctor_title),
-                value = "Check / Fix",
+                value = stringResource(R.string.label_check_fix),
                 onClick = onOpenDoctor
             )
             SettingsActionRow(
@@ -321,9 +407,21 @@ fun SettingsSheet(
                 text = stringResource(R.string.settings_developer),
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.textTertiary,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun StorageStatRow(label: String, value: String) {
+    val palette = LocalMonoPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        Text(text = value, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
     }
 }
 
@@ -379,7 +477,8 @@ private fun SettingsSwitchRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = palette.textPrimary
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
         )
         Switch(
             checked = checked,

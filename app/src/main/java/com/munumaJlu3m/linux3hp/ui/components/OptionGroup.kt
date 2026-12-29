@@ -169,8 +169,15 @@ fun browserRes(browser: StarterBrowser): Int = when (browser) {
     StarterBrowser.NONE -> R.string.browser_none
     StarterBrowser.FIREFOX -> R.string.browser_firefox
     StarterBrowser.CHROMIUM -> R.string.browser_chromium
-    StarterBrowser.MIDORI -> R.string.browser_midori
     StarterBrowser.FALKON -> R.string.browser_falkon
+    StarterBrowser.MIDORI -> R.string.browser_midori
+    StarterBrowser.EPIPHANY -> R.string.browser_epiphany
+    StarterBrowser.QUTEBROWSER -> R.string.browser_qutebrowser
+    StarterBrowser.BADWOLF -> R.string.browser_badwolf
+    StarterBrowser.DILLO -> R.string.browser_dillo
+    StarterBrowser.NETSURF -> R.string.browser_netsurf
+    StarterBrowser.W3M -> R.string.browser_w3m
+    StarterBrowser.LINKS -> R.string.browser_links
     StarterBrowser.LYNX -> R.string.browser_lynx
 }
 
@@ -178,6 +185,15 @@ fun terminalDisplayName(terminal: TerminalOption): String = when (terminal) {
     TerminalOption.XFCE4_TERMINAL -> "xfce4-terminal"
     TerminalOption.ALACRITTY -> "Alacritty"
     TerminalOption.KITTY -> "Kitty"
+    TerminalOption.FOOT -> "Foot"
+    TerminalOption.WEZTERM -> "WezTerm"
+    TerminalOption.KONSOLE -> "Konsole"
+    TerminalOption.TILIX -> "Tilix"
+    TerminalOption.TERMINATOR -> "Terminator"
+    TerminalOption.MATE_TERMINAL -> "MATE Terminal"
+    TerminalOption.SAKURA -> "Sakura"
+    TerminalOption.RXVT_UNICODE -> "urxvt"
+    TerminalOption.ST -> "st"
     TerminalOption.LXTERMINAL -> "LXTerminal"
     TerminalOption.XTERM -> "XTerm"
 }

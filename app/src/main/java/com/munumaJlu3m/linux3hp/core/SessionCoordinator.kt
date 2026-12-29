@@ -123,7 +123,9 @@ class SessionCoordinator(
             val extRoot = if (item.storageLocation == StorageLocation.EXTERNAL) item.externalRootPath else null
             runtimeEngine.registerInstanceRoot(item.instanceId, extRoot)
             val instDir = runtimeEngine.instanceDir(item.instanceId, extRoot)
-            val diskPresent = if (item.family.isBsd) {
+            val diskPresent = if (item.isCompressed) {
+                snapshotManager.compressedArchiveFile(item).exists()
+            } else if (item.family.isBsd) {
                 runtimeEngine.bsdDiskFile(item.instanceId, extRoot).exists()
             } else {
                 File(runtimeEngine.rootfsDir(item.instanceId, extRoot), "bin").exists()
@@ -223,6 +225,33 @@ class SessionCoordinator(
     }
 
     fun availableStorageBytes(): Long = installer.availableStorageBytes()
+
+    fun computeAppStorage(): StorageBreakdown =
+        storageManager.computeAppStorage(_instances.value, runtimeEngine)
+
+    fun clearAppCaches(onDone: (Long) -> Unit = {}) {
+        scope.launch {
+            val freed = storageManager.clearAppCaches()
+            withContext(Dispatchers.Main) { onDone(freed) }
+        }
+    }
+
+    fun cleanInstanceCache(instanceId: String) {
+        val item = _instances.value.firstOrNull { it.instanceId == instanceId } ?: return
+        if (item.isCompressed) return
+        if (_activeSession.value?.instanceId == instanceId || _secondarySession.value?.instanceId == instanceId) {
+            _statusMessage.value = "Stop running session before cleaning cache"
+            return
+        }
+        scope.launch {
+            val freed = storageManager.cleanInstanceCache(item, runtimeEngine)
+            val bytes = installer.calculateDirectorySize(runtimeEngine.instanceDir(item))
+            updateInstance(instanceId) { it.copy(diskBytes = bytes) }
+            settingsStore.saveInstances(_instances.value)
+            val mb = freed / (1024f * 1024f)
+            _statusMessage.value = "Reclaimed ${String.format(Locale.US, "%.1f MB", mb)}"
+        }
+    }
 
     fun storageVolumes(): List<StorageVolumeOption> = storageManager.availableVolumes()
 
@@ -338,7 +367,8 @@ class SessionCoordinator(
                         terminalBuffer.append(bytes, bytes.size)
                         _terminalVersion.value = terminalBuffer.version
                     },
-                    preferredLxcBase = _settings.value.selectedLxcMirrorUrl
+                    preferredLxcBase = _settings.value.selectedLxcMirrorUrl,
+                    autoFastestMirror = _settings.value.autoFastestMirror
                 )
                 updateInstance(instanceId) { installed }
                 settingsStore.saveInstances(_instances.value)
@@ -413,11 +443,20 @@ class SessionCoordinator(
         _instances.update { listOf(draft) + it }
         settingsStore.saveInstances(_instances.value)
 
+        val cancelFlag = AtomicBoolean(false)
+        cancelFlags[newId] = cancelFlag
+
         scope.launch {
+            val dstDir = runtimeEngine.instanceDir(newId, extRoot)
             try {
                 val srcDir = runtimeEngine.instanceDir(source)
-                val dstDir = runtimeEngine.instanceDir(newId, extRoot)
-                storageManager.copyDirectoryPreservingLinks(srcDir, dstDir, skipNames = setOf("proot_tmp"))
+                storageManager.copyDirectoryPreservingLinks(
+                    src = srcDir,
+                    dst = dstDir,
+                    skipNames = setOf("proot_tmp"),
+                    isCancelled = { cancelFlag.get() }
+                )
+                if (cancelFlag.get()) throw InterruptedException("Cancelled")
                 val bytes = installer.calculateDirectorySize(dstDir)
                 updateInstance(newId) {
                     it.copy(status = DistroStatus.INSTALLED, progress = 1f, detail = "", diskBytes = bytes)
@@ -425,10 +464,110 @@ class SessionCoordinator(
                 settingsStore.saveInstances(_instances.value)
                 _statusMessage.value = "Cloned: ${draft.displayName}"
             } catch (t: Throwable) {
-                updateInstance(newId) {
-                    it.copy(status = DistroStatus.ERROR, errorMessage = t.message ?: "Clone failed")
+                if (cancelFlag.get()) {
+                    dstDir.deleteRecursively()
+                    runtimeEngine.registerInstanceRoot(newId, null)
+                    _instances.update { list -> list.filterNot { it.instanceId == newId } }
+                    settingsStore.saveInstances(_instances.value)
+                    _statusMessage.value = "Clone cancelled"
+                } else {
+                    updateInstance(newId) {
+                        it.copy(status = DistroStatus.ERROR, errorMessage = t.message ?: "Clone failed")
+                    }
+                    settingsStore.saveInstances(_instances.value)
+                }
+            } finally {
+                cancelFlags.remove(newId)
+            }
+        }
+    }
+
+    fun compressInstance(instanceId: String) {
+        val item = _instances.value.firstOrNull { it.instanceId == instanceId } ?: return
+        if (!item.isReady || item.isCompressed) return
+        if (_activeSession.value?.instanceId == instanceId || _secondarySession.value?.instanceId == instanceId) {
+            _statusMessage.value = "Stop running session before compressing"
+            return
+        }
+        val origBytes = installer.calculateDirectorySize(runtimeEngine.instanceDir(item)).coerceAtLeast(item.diskBytes)
+        val cancelFlag = AtomicBoolean(false)
+        cancelFlags[instanceId] = cancelFlag
+        updateInstance(instanceId) { it.copy(status = DistroStatus.CONFIGURING, progress = 0f, detail = "Compress .tar.zst") }
+        scope.launch {
+            try {
+                val compressedBytes = snapshotManager.compressInstance(
+                    instance = item,
+                    isCancelled = { cancelFlag.get() }
+                ) { p ->
+                    updateInstance(instanceId) { it.copy(progress = p, detail = "${(p * 100).toInt()}%") }
+                }
+                updateInstance(instanceId) {
+                    it.copy(
+                        status = DistroStatus.INSTALLED,
+                        progress = 1f,
+                        detail = "",
+                        isCompressed = true,
+                        compressedBytes = compressedBytes,
+                        originalDiskBytes = origBytes,
+                        diskBytes = compressedBytes
+                    )
                 }
                 settingsStore.saveInstances(_instances.value)
+                val pct = if (origBytes > 0L) (((origBytes - compressedBytes) * 100L) / origBytes).coerceAtLeast(0L) else 0L
+                _statusMessage.value = "Compressed (-$pct%)"
+            } catch (t: Throwable) {
+                updateInstance(instanceId) {
+                    it.copy(status = DistroStatus.INSTALLED, progress = 1f, detail = "")
+                }
+                if (!cancelFlag.get()) {
+                    _statusMessage.value = t.message ?: "Compression failed"
+                }
+            } finally {
+                cancelFlags.remove(instanceId)
+            }
+        }
+    }
+
+    fun decompressInstance(instanceId: String, onDone: (() -> Unit)? = null) {
+        val item = _instances.value.firstOrNull { it.instanceId == instanceId } ?: return
+        if (!item.isReady || !item.isCompressed) {
+            onDone?.invoke()
+            return
+        }
+        val cancelFlag = AtomicBoolean(false)
+        cancelFlags[instanceId] = cancelFlag
+        updateInstance(instanceId) { it.copy(status = DistroStatus.EXTRACTING, progress = 0f, detail = "Decompress") }
+        scope.launch {
+            try {
+                snapshotManager.decompressInstance(
+                    instance = item,
+                    isCancelled = { cancelFlag.get() }
+                ) { p ->
+                    updateInstance(instanceId) { it.copy(progress = p, detail = "${(p * 100).toInt()}%") }
+                }
+                val bytes = installer.calculateDirectorySize(runtimeEngine.instanceDir(item))
+                updateInstance(instanceId) {
+                    it.copy(
+                        status = DistroStatus.INSTALLED,
+                        progress = 1f,
+                        detail = "",
+                        isCompressed = false,
+                        compressedBytes = 0L,
+                        originalDiskBytes = 0L,
+                        diskBytes = bytes
+                    )
+                }
+                settingsStore.saveInstances(_instances.value)
+                onDone?.invoke()
+            } catch (t: Throwable) {
+                updateInstance(instanceId) {
+                    it.copy(status = DistroStatus.INSTALLED, progress = 1f, detail = "")
+                }
+                if (!cancelFlag.get()) {
+                    _statusMessage.value = t.message ?: "Decompress failed"
+                }
+            } finally {
+                cancelFlags.remove(instanceId)
             }
         }
     }
@@ -712,7 +851,14 @@ class SessionCoordinator(
                 val bestLxc = results.firstOrNull { it.kind == MirrorKind.LXC && it.ok }
                 if (bestLxc != null) {
                     updateSettings { it.copy(selectedLxcMirrorUrl = bestLxc.baseUrl) }
-                    _statusMessage.value = "Fastest: ${bestLxc.name} (${bestLxc.latencyMs} ms)"
+                    val speedStr = if (bestLxc.speedKbps >= 1024L) {
+                        String.format(Locale.US, "%.1f MB/s", bestLxc.speedKbps / 1024f)
+                    } else if (bestLxc.speedKbps > 0L) {
+                        "${bestLxc.speedKbps} KB/s"
+                    } else {
+                        "${bestLxc.latencyMs} ms"
+                    }
+                    _statusMessage.value = "Fastest: ${bestLxc.name} ($speedStr)"
                 }
             }
             _benchmarkingMirrors.value = false
@@ -889,6 +1035,10 @@ class SessionCoordinator(
     fun launchInstance(instanceId: String, forceCli: Boolean = false) {
         val instance = _instances.value.firstOrNull { it.instanceId == instanceId } ?: return
         if (!instance.isReady) return
+        if (instance.isCompressed) {
+            decompressInstance(instanceId) { launchInstance(instanceId, forceCli) }
+            return
+        }
         if (_activeSession.value?.instanceId == instanceId) return
         val prevSession = _activeSession.value
 

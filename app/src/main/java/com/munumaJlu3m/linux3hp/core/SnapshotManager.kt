@@ -205,18 +205,109 @@ class SnapshotManager(
         File(snapshotsRoot(), instanceId).deleteRecursively()
     }
 
+    fun compressedArchiveFile(instance: InstalledInstance): File =
+        File(runtimeEngine.instanceDir(instance), COMPRESSED_ARCHIVE_NAME)
+
+    fun compressInstance(
+        instance: InstalledInstance,
+        isCancelled: () -> Boolean,
+        onProgress: (Float) -> Unit
+    ): Long {
+        val instDir = runtimeEngine.instanceDir(instance)
+        val archiveFile = File(instDir, COMPRESSED_ARCHIVE_NAME)
+        val tempArchive = File(instDir, "$COMPRESSED_ARCHIVE_NAME.part")
+        tempArchive.delete()
+        try {
+            FileOutputStream(tempArchive).use { fos ->
+                exportInstanceToStream(
+                    instance = instance,
+                    srcDir = instDir,
+                    outputStream = fos,
+                    compressionLevel = 6,
+                    onProgress = onProgress,
+                    skipNames = setOf("proot_tmp", COMPRESSED_ARCHIVE_NAME, "$COMPRESSED_ARCHIVE_NAME.part"),
+                    isCancelled = isCancelled
+                )
+            }
+            if (isCancelled()) throw InterruptedException("Cancelled")
+            if (!tempArchive.exists() || tempArchive.length() <= 64L) {
+                throw IllegalStateException("Compressed archive is empty")
+            }
+            if (isCancelled()) throw InterruptedException("Cancelled")
+            if (archiveFile.exists()) archiveFile.delete()
+            if (!tempArchive.renameTo(archiveFile)) {
+                tempArchive.copyTo(archiveFile, overwrite = true)
+                tempArchive.delete()
+            }
+            instDir.listFiles()?.forEach { child ->
+                if (child.name != COMPRESSED_ARCHIVE_NAME) {
+                    child.deleteRecursively()
+                }
+            }
+            return archiveFile.length()
+        } catch (t: Throwable) {
+            tempArchive.delete()
+            throw t
+        }
+    }
+
+    fun decompressInstance(
+        instance: InstalledInstance,
+        isCancelled: () -> Boolean,
+        onProgress: (Float) -> Unit
+    ) {
+        val instDir = runtimeEngine.instanceDir(instance)
+        val archiveFile = File(instDir, COMPRESSED_ARCHIVE_NAME)
+        if (!archiveFile.exists()) {
+            throw IllegalStateException("Compressed archive missing")
+        }
+        val staging = File(instDir.parentFile, "${instance.instanceId}_decomp_tmp")
+        staging.deleteRecursively()
+        staging.mkdirs()
+        try {
+            FileInputStream(archiveFile).use { fis ->
+                importArchiveStream(
+                    inputStream = fis,
+                    totalBytes = archiveFile.length().coerceAtLeast(1L),
+                    targetDir = staging,
+                    onProgress = onProgress,
+                    isCancelled = isCancelled
+                )
+            }
+            File(staging, METADATA_ENTRY).delete()
+            staging.listFiles()?.forEach { child ->
+                val dest = File(instDir, child.name)
+                if (dest.exists() || Files.isSymbolicLink(dest.toPath())) {
+                    dest.deleteRecursively()
+                }
+                if (!child.renameTo(dest)) {
+                    child.copyRecursively(dest, overwrite = true)
+                    child.deleteRecursively()
+                }
+            }
+            staging.deleteRecursively()
+            archiveFile.delete()
+        } catch (t: Throwable) {
+            staging.deleteRecursively()
+            throw t
+        }
+    }
+
     private fun exportInstanceToStream(
         instance: InstalledInstance,
         srcDir: File,
         outputStream: OutputStream,
         compressionLevel: Int,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
+        skipNames: Set<String> = setOf("proot_tmp"),
+        isCancelled: () -> Boolean = { false }
     ) {
         val entries = mutableListOf<File>()
         var totalSize = 0L
         val stack = ArrayDeque<File>()
         stack.addLast(srcDir)
         while (stack.isNotEmpty()) {
+            if (isCancelled()) throw InterruptedException("Cancelled")
             val f = stack.removeLast()
             if (f != srcDir) {
                 entries.add(f)
@@ -226,7 +317,7 @@ class SnapshotManager(
             }
             if (!Files.isSymbolicLink(f.toPath()) && f.isDirectory) {
                 f.listFiles()?.forEach { child ->
-                    if (child.name != "proot_tmp") {
+                    if (child.name !in skipNames) {
                         stack.addLast(child)
                     }
                 }
@@ -253,6 +344,7 @@ class SnapshotManager(
 
                     val buffer = ByteArray(65_536)
                     for (file in entries) {
+                        if (isCancelled()) throw InterruptedException("Cancelled")
                         val rel = file.absolutePath.removePrefix(srcDir.absolutePath).trimStart('/')
                         if (rel.isEmpty() || rel.split('/').any { it == ".." }) continue
                         val path = file.toPath()
@@ -303,7 +395,8 @@ class SnapshotManager(
         inputStream: InputStream,
         totalBytes: Long,
         targetDir: File,
-        onProgress: (Float) -> Unit
+        onProgress: (Float) -> Unit,
+        isCancelled: () -> Boolean = { false }
     ) {
         val targetCanonical = targetDir.canonicalPath
         val deferredDirs = ArrayList<Pair<File, Int>>()
@@ -341,6 +434,7 @@ class SnapshotManager(
                     val buffer = ByteArray(65_536)
                     var entry = tarIn.nextTarEntry
                     while (entry != null) {
+                        if (isCancelled()) throw InterruptedException("Cancelled")
                         val rel = ArchiveExtractor.normalizeTarPath(entry.name)
                         if (rel != null) {
                             val dest = File(targetDir, rel)
@@ -416,5 +510,6 @@ class SnapshotManager(
 
     companion object {
         const val METADATA_ENTRY = ".3hplinux_meta.json"
+        const val COMPRESSED_ARCHIVE_NAME = "compressed.tar.zst"
     }
 }

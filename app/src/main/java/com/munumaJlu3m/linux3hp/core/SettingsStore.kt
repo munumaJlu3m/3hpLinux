@@ -43,6 +43,7 @@ class SettingsStore(context: Context) {
         val thermalThreshold = prefs.getInt(KEY_THERMAL_THRESHOLD, 42).coerceIn(35, 52)
         val kbLayout = parseEnum(prefs.getString(KEY_KB_LAYOUT, null), KeyboardLayoutProfile.US)
         val fullscreenWorkspace = prefs.getBoolean(KEY_FULLSCREEN_WORKSPACE, true)
+        val autoFastestMirror = prefs.getBoolean(KEY_AUTO_FASTEST_MIRROR, true)
 
         return AppSettings(
             themeMode = theme,
@@ -78,11 +79,20 @@ class SettingsStore(context: Context) {
             powerProfile = powerProfile,
             thermalThresholdC = thermalThreshold,
             keyboardLayout = kbLayout,
-            fullscreenWorkspace = fullscreenWorkspace
+            fullscreenWorkspace = fullscreenWorkspace,
+            autoFastestMirror = autoFastestMirror
         )
     }
 
     fun saveSettings(settings: AppSettings) {
+        buildSettingsEditor(settings).apply()
+    }
+
+    fun saveSettingsNow(settings: AppSettings) {
+        buildSettingsEditor(settings).commit()
+    }
+
+    private fun buildSettingsEditor(settings: AppSettings) =
         prefs.edit()
             .putString(KEY_THEME, settings.themeMode.name)
             .putString(KEY_LANGUAGE, settings.language.code)
@@ -118,8 +128,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_THERMAL_THRESHOLD, settings.thermalThresholdC)
             .putString(KEY_KB_LAYOUT, settings.keyboardLayout.name)
             .putBoolean(KEY_FULLSCREEN_WORKSPACE, settings.fullscreenWorkspace)
-            .apply()
-    }
+            .putBoolean(KEY_AUTO_FASTEST_MIRROR, settings.autoFastestMirror)
 
     fun loadInstances(): List<InstalledInstance> {
         val raw = prefs.getString(KEY_INSTANCES, null) ?: return emptyList()
@@ -177,6 +186,10 @@ class SettingsStore(context: Context) {
             put("vncPort", item.vncPort)
             put("audioEnabled", item.audioEnabled)
             put("quotaExceeded", item.quotaExceeded)
+            put("slimInstall", item.slimInstall)
+            put("isCompressed", item.isCompressed)
+            put("compressedBytes", item.compressedBytes)
+            put("originalDiskBytes", item.originalDiskBytes)
         }
 
     fun deserializeInstance(obj: JSONObject): InstalledInstance? {
@@ -231,7 +244,11 @@ class SettingsStore(context: Context) {
             vncPort = obj.optInt("vncPort", 5900),
             audioEnabled = obj.optBoolean("audioEnabled", true),
             isSuspended = false,
-            quotaExceeded = obj.optBoolean("quotaExceeded", false)
+            quotaExceeded = obj.optBoolean("quotaExceeded", false),
+            slimInstall = obj.optBoolean("slimInstall", false),
+            isCompressed = obj.optBoolean("isCompressed", false),
+            compressedBytes = obj.optLong("compressedBytes", 0L),
+            originalDiskBytes = obj.optLong("originalDiskBytes", 0L)
         )
     }
 
@@ -402,6 +419,7 @@ class SettingsStore(context: Context) {
         private const val KEY_THERMAL_THRESHOLD = "thermal_threshold_c"
         private const val KEY_KB_LAYOUT = "keyboard_layout_profile"
         private const val KEY_FULLSCREEN_WORKSPACE = "fullscreen_workspace"
+        private const val KEY_AUTO_FASTEST_MIRROR = "auto_fastest_mirror"
         private const val KEY_INSTANCES = "installed_instances_json"
     }
 }

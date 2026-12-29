@@ -73,6 +73,7 @@ import com.munumaJlu3m.linux3hp.core.ResourceSample
 import com.munumaJlu3m.linux3hp.core.RuntimeEngine
 import com.munumaJlu3m.linux3hp.core.SharedFolder
 import com.munumaJlu3m.linux3hp.core.SnapshotEntry
+import com.munumaJlu3m.linux3hp.core.StorageBreakdown
 import com.munumaJlu3m.linux3hp.core.StorageLocation
 import com.munumaJlu3m.linux3hp.core.StorageManager
 import com.munumaJlu3m.linux3hp.core.StorageVolumeOption
@@ -133,6 +134,11 @@ fun HomeScreen(
     onToggleSuspend: () -> Unit,
     onUninstallInstance: (String) -> Unit,
     onCloneInstance: (String) -> Unit,
+    onCompressInstance: (String) -> Unit,
+    onDecompressInstance: (String) -> Unit,
+    onCleanInstanceCache: (String) -> Unit,
+    computeAppStorage: () -> StorageBreakdown,
+    onClearAppCache: ((Long) -> Unit) -> Unit,
     onCreateSnapshot: (String, String) -> Unit,
     onRestoreSnapshot: (String, SnapshotEntry) -> Unit,
     onDeleteSnapshot: (String, SnapshotEntry) -> Unit,
@@ -330,7 +336,8 @@ fun HomeScreen(
                         onOpenActive = onOpenWorkspace,
                         onOpenSplit = { onOpenInSplit(instance.instanceId) },
                         onClone = { onCloneInstance(instance.instanceId) },
-                        onStopActive = onStopSession,
+                        onCompress = { onCompressInstance(instance.instanceId) },
+                        onDecompress = { onDecompressInstance(instance.instanceId) },
                         onUninstall = { onUninstallInstance(instance.instanceId) }
                     )
                 }
@@ -357,6 +364,8 @@ fun HomeScreen(
             settings = settings,
             rootAvailable = rootAvailable,
             thermalSnapshot = thermalSnapshot,
+            computeStorage = computeAppStorage,
+            onClearCache = onClearAppCache,
             onUpdate = onUpdateSettings,
             onOpenGpuDrivers = {
                 showSettings = false
@@ -478,6 +487,9 @@ fun HomeScreen(
             onLaunch = { forceCli -> onLaunchInstance(selectedForInfo.instanceId, forceCli) },
             onStop = onStopSession,
             onClone = { onCloneInstance(selectedForInfo.instanceId) },
+            onCompress = { onCompressInstance(selectedForInfo.instanceId) },
+            onDecompress = { onDecompressInstance(selectedForInfo.instanceId) },
+            onCleanCache = { onCleanInstanceCache(selectedForInfo.instanceId) },
             onCreateSnapshot = { label -> onCreateSnapshot(selectedForInfo.instanceId, label) },
             onRestoreSnapshot = { snap -> onRestoreSnapshot(selectedForInfo.instanceId, snap) },
             onDeleteSnapshot = { snap -> onDeleteSnapshot(selectedForInfo.instanceId, snap) },
@@ -670,7 +682,8 @@ private fun InstalledInstanceCard(
     onOpenActive: () -> Unit,
     onOpenSplit: () -> Unit,
     onClone: () -> Unit,
-    onStopActive: () -> Unit,
+    onCompress: () -> Unit,
+    onDecompress: () -> Unit,
     onUninstall: () -> Unit
 ) {
     val palette = LocalMonoPalette.current
@@ -737,6 +750,10 @@ private fun InstalledInstanceCard(
                     if (instance.storageLocation == StorageLocation.EXTERNAL) {
                         append(" · SD")
                     }
+                    if (instance.isCompressed) {
+                        append(" · ")
+                        append(stringResource(R.string.tag_compressed))
+                    }
                     if (instance.diskBytes > 0L && instance.isReady) {
                         append(" · ")
                         append(formatByteSize(instance.diskBytes))
@@ -796,11 +813,15 @@ private fun InstalledInstanceCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(100.dp))
                                     .background(palette.accentBg)
-                                    .clickable { onLaunch(false) }
+                                    .clickable {
+                                        if (instance.isCompressed) onDecompress() else onLaunch(false)
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
-                                    text = stringResource(R.string.action_launch),
+                                    text = stringResource(
+                                        if (instance.isCompressed) R.string.action_decompress else R.string.action_launch
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = palette.accentFg
                                 )
@@ -845,7 +866,7 @@ private fun InstalledInstanceCard(
                                 onDismissRequest = { menuOpen = false },
                                 containerColor = palette.surfaceElevated
                             ) {
-                                if (instance.isGraphical) {
+                                if (instance.isGraphical && !instance.isCompressed) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_terminal), color = palette.textPrimary) },
                                         onClick = {
@@ -854,14 +875,7 @@ private fun InstalledInstanceCard(
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_info), color = palette.textPrimary) },
-                                    onClick = {
-                                        menuOpen = false
-                                        onOpenInfo()
-                                    }
-                                )
-                                if (!instance.family.isBsd) {
+                                if (!instance.family.isBsd && !instance.isCompressed) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_open_split), color = palette.textPrimary) },
                                         onClick = {
@@ -870,22 +884,28 @@ private fun InstalledInstanceCard(
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.action_clone), color = palette.textPrimary) },
-                                    onClick = {
-                                        menuOpen = false
-                                        onClone()
-                                    }
-                                )
-                                if (instance.status == DistroStatus.RUNNING) {
+                                if (instance.status != DistroStatus.RUNNING) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.action_stop), color = palette.textPrimary) },
+                                        text = { Text(stringResource(R.string.action_clone), color = palette.textPrimary) },
                                         onClick = {
                                             menuOpen = false
-                                            onStopActive()
+                                            onClone()
                                         }
                                     )
-                                } else {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                stringResource(
+                                                    if (instance.isCompressed) R.string.action_decompress else R.string.action_compress
+                                                ),
+                                                color = palette.textPrimary
+                                            )
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            if (instance.isCompressed) onDecompress() else onCompress()
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_delete), color = palette.textPrimary) },
                                         onClick = {
@@ -902,9 +922,12 @@ private fun InstalledInstanceCard(
         }
 
         if (instance.isBusy) {
-            val phaseLabel = when (instance.status) {
-                DistroStatus.DOWNLOADING -> stringResource(R.string.state_downloading)
-                DistroStatus.EXTRACTING -> stringResource(R.string.state_extracting)
+            val phaseLabel = when {
+                instance.detail == "Clone" -> stringResource(R.string.state_cloning)
+                instance.detail.startsWith("Compress") -> stringResource(R.string.state_compressing)
+                instance.detail.startsWith("Decompress") -> stringResource(R.string.state_decompressing)
+                instance.status == DistroStatus.DOWNLOADING -> stringResource(R.string.state_downloading)
+                instance.status == DistroStatus.EXTRACTING -> stringResource(R.string.state_extracting)
                 else -> stringResource(R.string.state_configuring)
             }
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -933,7 +956,9 @@ private fun InstalledInstanceCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textTertiary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp),
+                        textAlign = TextAlign.End
                     )
                 }
             }

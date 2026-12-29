@@ -62,6 +62,10 @@ class H264StreamEncoder {
                     MediaFormat.KEY_BITRATE_MODE,
                     MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
                 )
+                runCatching { setInteger(MediaFormat.KEY_PRIORITY, 0) }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    runCatching { setInteger(MediaFormat.KEY_LATENCY, 0) }
+                }
             }
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()

@@ -154,7 +154,7 @@ class DistroAndMirrorTest {
         assertTrue(alpine.isBundledAsset)
         assertEquals("rootfs/alpine-aarch64.tgz", alpine.assetPath)
 
-        val freebsdArm = resolver.resolve(DistroCatalog.byId("freebsd_15")!!, DeviceArch.ARM64)
+        val freebsdArm = resolver.resolve(DistroCatalog.byId("freebsd_15")!!, DeviceArch.ARM64, autoFastestMirror = false)
         assertEquals(
             "https://download.freebsd.org/releases/VM-IMAGES/15.2-RELEASE/aarch64/Latest/FreeBSD-15.2-RELEASE-arm64-aarch64-ufs.qcow2.xz",
             freebsdArm.url
@@ -374,8 +374,32 @@ class DistroAndMirrorTest {
         assertEquals("abcf", csiBuf.snapshotLines().last())
 
         assertTrue(AppSettings().fullscreenWorkspace)
+        assertTrue(AppSettings().autoFastestMirror)
         assertEquals(GpuVendor.SOFTWARE, GpuDriverManager.classifyVendor("ARM SwiftShader Software Renderer"))
         assertEquals(GpuVendor.MALI, GpuDriverManager.classifyVendor("ARM Mali-G78"))
         assertEquals("::1", ProcessPortManager.decodeHexIp("00000000000000000000000001000000"))
+    }
+
+    @Test
+    fun expandedCatalogBrowsersTerminalsMirrorsAndRemoteControlWork() {
+        assertTrue(DistroCatalog.all.size >= 50)
+        assertTrue(DistroCatalog.all.any { it.id == "busybox" })
+        assertTrue(DistroCatalog.all.any { it.id == "alpine_324" })
+        assertTrue(DistroCatalog.all.any { it.id == "freebsd_151" })
+        assertTrue(DistroCatalog.all.any { it.id == "alt_sisyphus" })
+        assertTrue(StarterBrowser.entries.size >= 12)
+        assertTrue(TerminalOption.entries.size >= 14)
+
+        val mirrors = MirrorBenchmark.defaultMirrors()
+        assertTrue(mirrors.any { it.kind == MirrorKind.DEBIAN })
+        assertTrue(mirrors.any { it.kind == MirrorKind.ARCH })
+        assertTrue(mirrors.any { it.kind == MirrorKind.ALPINE })
+
+        val html = RemoteDisplayServer.buildViewerHtml("Alpine", pinRequired = false)
+        assertTrue(html.contains("/ws-input"))
+        assertTrue(html.contains("pointerdown"))
+        assertTrue(html.contains("compositionend"))
+        assertTrue(html.contains("if(e.button===2)return 3;"))
+        assertTrue(html.contains("if(e.button===1)return 2;"))
     }
 }

@@ -121,6 +121,8 @@ fun InstallSetupScreen(
     var qemuCpuCores by remember { mutableIntStateOf(settings.defaultQemuCpuCores) }
     var bsdDisplayMode by remember { mutableStateOf(BsdDisplayMode.VNC_GUI) }
     var audioEnabled by remember { mutableStateOf(settings.audioEnabled) }
+    var slimInstall by remember { mutableStateOf(true) }
+    var showAllDistros by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onBack)
 
@@ -307,18 +309,42 @@ fun InstallSetupScreen(
                     }
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(filteredDistros, key = { it.id }) { spec ->
+                val visibleDistros = if (showAllDistros || searchQuery.isNotBlank() || filteredDistros.size <= 5) {
+                    filteredDistros
+                } else {
+                    val featuredOrder = listOf("alpine", "ubuntu_noble", "debian_trixie", "archlinux", "fedora_44")
+                    val top = if (selectedCategory == DistroCategory.ALL) {
+                        val picked = featuredOrder.mapNotNull { fid -> filteredDistros.firstOrNull { it.id == fid } }.toMutableList()
+                        for (spec in filteredDistros) {
+                            if (picked.size >= 5) break
+                            if (picked.none { it.id == spec.id }) picked.add(spec)
+                        }
+                        picked
+                    } else {
+                        filteredDistros.take(5).toMutableList()
+                    }
+                    if (filteredDistros.any { it.id == selectedSpec.id } && top.none { it.id == selectedSpec.id }) {
+                        top[top.lastIndex] = selectedSpec
+                    }
+                    top
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleDistros.forEach { spec ->
                         val selected = spec.id == selectedSpec.id
-                        Column(
+                        val approxMb = if (desktopEnv.isGraphical && spec.supportsGraphical) {
+                            spec.approxDesktopMb
+                        } else {
+                            spec.approxCliMb
+                        }
+                        Row(
                             modifier = Modifier
-                                .width(166.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(if (selected) palette.surfaceElevated else palette.surface)
                                 .border(
                                     width = if (selected) 1.5.dp else 1.dp,
                                     color = if (selected) palette.textPrimary else palette.border,
-                                    shape = RoundedCornerShape(18.dp)
+                                    shape = RoundedCornerShape(16.dp)
                                 )
                                 .clickable {
                                     selectedSpec = spec
@@ -337,46 +363,77 @@ fun InstallSetupScreen(
                                         }
                                     }
                                 }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
+                            DistroGlyph(distroId = spec.id, family = spec.family, size = 40.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                DistroGlyph(distroId = spec.id, family = spec.family, size = 38.dp)
-                                when {
-                                    spec.isBuiltIn -> BadgePill(stringResource(R.string.tag_builtin))
-                                    spec.family.isBsd -> BadgePill(stringResource(R.string.tag_bsd_vm))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = spec.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    when {
+                                        spec.isBuiltIn -> BadgePill(stringResource(R.string.tag_builtin))
+                                        spec.family.isBsd -> BadgePill(stringResource(R.string.tag_bsd_vm))
+                                    }
                                 }
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = spec.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = palette.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = spec.release,
+                                    text = "${spec.release} · ~$approxMb MB · ${spec.family.name}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.textSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            val approxMb = if (desktopEnv.isGraphical && spec.supportsGraphical) {
-                                spec.approxDesktopMb
-                            } else {
-                                spec.approxCliMb
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.accentBg),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = palette.accentFg,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
+                        }
+                    }
+                    if (searchQuery.isBlank() && filteredDistros.size > 5) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.border, RoundedCornerShape(100.dp))
+                                .clickable { showAllDistros = !showAllDistros }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = "~$approxMb MB",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textTertiary
+                                text = if (showAllDistros) {
+                                    stringResource(R.string.setup_show_less)
+                                } else {
+                                    stringResource(R.string.setup_show_all_fmt, filteredDistros.size)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textPrimary
                             )
                         }
                     }
@@ -684,7 +741,7 @@ fun InstallSetupScreen(
                                 qemuRamMb = 2048
                             }
                         }
-                        if (!nextDe.isGraphical && browser != StarterBrowser.LYNX && browser != StarterBrowser.NONE) {
+                        if (!nextDe.isGraphical && !browser.isCli && browser != StarterBrowser.NONE) {
                             browser = StarterBrowser.NONE
                         }
                     }
@@ -694,7 +751,7 @@ fun InstallSetupScreen(
             val availableBrowsers = if (desktopEnv.isGraphical && selectedSpec.supportsGraphical) {
                 StarterBrowser.entries
             } else {
-                listOf(StarterBrowser.NONE, StarterBrowser.LYNX)
+                listOf(StarterBrowser.NONE, StarterBrowser.W3M, StarterBrowser.LINKS, StarterBrowser.LYNX)
             }
             FlowOptionGroup(
                 title = stringResource(R.string.setup_step_browser),
@@ -809,6 +866,36 @@ fun InstallSetupScreen(
                         onSelect = { runtimeBackend = it }
                     )
                 }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.surfaceElevated)
+                        .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                        .clickable { slimInstall = !slimInstall }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.setup_slim_install),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Switch(
+                        checked = slimInstall,
+                        onCheckedChange = { slimInstall = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = palette.accentFg,
+                            checkedTrackColor = palette.accentBg,
+                            uncheckedThumbColor = palette.textSecondary,
+                            uncheckedTrackColor = palette.surface,
+                            uncheckedBorderColor = palette.border
+                        )
+                    )
+                }
             }
 
             Row(
@@ -870,7 +957,8 @@ fun InstallSetupScreen(
                                 qemuRamMb = qemuRamMb,
                                 qemuCpuCores = qemuCpuCores,
                                 bsdDisplayMode = bsdDisplayMode,
-                                audioEnabled = audioEnabled
+                                audioEnabled = audioEnabled,
+                                slimInstall = slimInstall
                             )
                         )
                     }

@@ -15,7 +15,10 @@ fun AppLanguage.toJavaLocale(): Locale = when (this) {
 
 fun Context.withAppLanguage(language: AppLanguage): Context {
     val locale = language.toJavaLocale()
+    Locale.setDefault(locale)
     val config = Configuration(resources.configuration)
+    config.setLocale(locale)
     config.setLocales(LocaleList(locale))
+    config.setLayoutDirection(locale)
     return createConfigurationContext(config)
 }

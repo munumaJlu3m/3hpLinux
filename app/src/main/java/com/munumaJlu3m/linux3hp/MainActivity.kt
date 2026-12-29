@@ -1,6 +1,7 @@
 package com.munumaJlu3m.linux3hp
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -29,10 +30,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.munumaJlu3m.linux3hp.core.AppLanguage
 import com.munumaJlu3m.linux3hp.core.HardwareKeyBinding
 import com.munumaJlu3m.linux3hp.core.PackageInstallerBridge
 import com.munumaJlu3m.linux3hp.core.PendingPackageInstall
 import com.munumaJlu3m.linux3hp.core.PendingSharePayload
+import com.munumaJlu3m.linux3hp.core.SettingsStore
 import com.munumaJlu3m.linux3hp.core.ShareBridge
 import com.munumaJlu3m.linux3hp.core.withAppLanguage
 import com.munumaJlu3m.linux3hp.ui.components.PackageInstallDialog
@@ -58,11 +61,22 @@ class MainActivity : ComponentActivity() {
     private var inWorkspaceFlag = false
     @Volatile
     private var fullscreenWorkspaceFlag = true
+    private var attachedLanguage: AppLanguage = AppLanguage.EN
+
+    override fun attachBaseContext(newBase: Context) {
+        val lang = runCatching { SettingsStore(newBase).loadSettings().language }.getOrDefault(AppLanguage.EN)
+        attachedLanguage = lang
+        super.attachBaseContext(newBase.withAppLanguage(lang))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -89,6 +103,12 @@ class MainActivity : ComponentActivity() {
             val baseContext = LocalContext.current
             val localizedContext = remember(baseContext, settings.language) {
                 baseContext.withAppLanguage(settings.language)
+            }
+            LaunchedEffect(settings.language) {
+                if (settings.language != attachedLanguage) {
+                    coordinator.settingsStore.saveSettingsNow(settings)
+                    recreate()
+                }
             }
             val storageVolumes = remember(instances.size) { coordinator.storageVolumes() }
             val gpuDrivers = remember(settings.customGpuDrivers) { coordinator.allGpuDrivers() }
@@ -200,7 +220,14 @@ class MainActivity : ComponentActivity() {
                                 onRunDoctorAutoFix = coordinator::runDoctorAutoFix,
                                 onActionMessage = coordinator::setStatusMessage,
                                 onClearStatusMessage = coordinator::clearStatusMessage,
-                                onUpdateSettings = coordinator::updateSettings,
+                                onUpdateSettings = { transform ->
+                                    val prevLang = coordinator.settings.value.language
+                                    coordinator.updateSettings(transform)
+                                    val next = coordinator.settings.value
+                                    if (next.language != prevLang) {
+                                        coordinator.settingsStore.saveSettingsNow(next)
+                                    }
+                                },
                                 onOpenInstallSetup = { showInstallSetup = true },
                                 onImportArchive = coordinator::importInstanceFromUri,
                                 onPickPackageUri = { uri ->
@@ -213,9 +240,12 @@ class MainActivity : ComponentActivity() {
                                 onRunMirrorBenchmark = coordinator::benchmarkMirrors,
                                 onCancelInstall = coordinator::cancelInstall,
                                 onLaunchInstance = { instanceId, forceCli ->
+                                    val target = instances.firstOrNull { it.instanceId == instanceId }
                                     requestNotificationPermissionIfNeeded()
                                     coordinator.launchInstance(instanceId, forceCli)
-                                    inWorkspace = true
+                                    if (target?.isCompressed != true) {
+                                        inWorkspace = true
+                                    }
                                 },
                                 onOpenInSplit = { instanceId ->
                                     requestNotificationPermissionIfNeeded()
@@ -229,6 +259,11 @@ class MainActivity : ComponentActivity() {
                                 onToggleSuspend = coordinator::toggleSuspendActiveSession,
                                 onUninstallInstance = coordinator::uninstallInstance,
                                 onCloneInstance = coordinator::cloneInstance,
+                                onCompressInstance = coordinator::compressInstance,
+                                onDecompressInstance = coordinator::decompressInstance,
+                                onCleanInstanceCache = coordinator::cleanInstanceCache,
+                                computeAppStorage = coordinator::computeAppStorage,
+                                onClearAppCache = coordinator::clearAppCaches,
                                 onCreateSnapshot = coordinator::createSnapshot,
                                 onRestoreSnapshot = coordinator::restoreSnapshot,
                                 onDeleteSnapshot = coordinator::deleteSnapshot,

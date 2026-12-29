@@ -160,6 +160,50 @@ fun DistroGlyph(
                     drawCircle(color = ink, radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
                     drawCircle(color = ink, radius = w * 0.12f, center = Offset(w * 0.5f, h * 0.5f))
                 }
+                distroId.startsWith("mint") -> {
+                    drawCircle(color = ink, radius = w * 0.36f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                    val leaf = Path().apply {
+                        moveTo(w * 0.34f, h * 0.62f)
+                        lineTo(w * 0.34f, h * 0.38f)
+                        lineTo(w * 0.50f, h * 0.54f)
+                        lineTo(w * 0.66f, h * 0.38f)
+                        lineTo(w * 0.66f, h * 0.62f)
+                    }
+                    drawPath(leaf, color = ink, style = stroke)
+                }
+                distroId.startsWith("void") -> {
+                    drawCircle(color = ink, radius = w * 0.36f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                    drawLine(
+                        color = ink,
+                        start = Offset(w * 0.24f, h * 0.76f),
+                        end = Offset(w * 0.76f, h * 0.24f),
+                        strokeWidth = strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                }
+                distroId.startsWith("gentoo") -> {
+                    val g = Path().apply {
+                        moveTo(w * 0.20f, h * 0.50f)
+                        lineTo(w * 0.50f, h * 0.18f)
+                        lineTo(w * 0.84f, h * 0.50f)
+                        lineTo(w * 0.44f, h * 0.82f)
+                        close()
+                    }
+                    drawPath(g, color = ink, style = stroke)
+                    drawCircle(color = ink, radius = w * 0.08f, center = Offset(w * 0.52f, h * 0.46f))
+                }
+                distroId.startsWith("busybox") || distroId.startsWith("openwrt") -> {
+                    val box = Path().apply {
+                        moveTo(w * 0.22f, h * 0.24f)
+                        lineTo(w * 0.78f, h * 0.24f)
+                        lineTo(w * 0.78f, h * 0.76f)
+                        lineTo(w * 0.22f, h * 0.76f)
+                        close()
+                    }
+                    drawPath(box, color = ink, style = stroke)
+                    drawLine(ink, Offset(w * 0.36f, h * 0.44f), Offset(w * 0.52f, h * 0.54f), strokeWidth, StrokeCap.Round)
+                    drawLine(ink, Offset(w * 0.36f, h * 0.64f), Offset(w * 0.52f, h * 0.54f), strokeWidth, StrokeCap.Round)
+                }
                 else -> {
                     val diamond = Path().apply {
                         moveTo(w * 0.50f, h * 0.14f)

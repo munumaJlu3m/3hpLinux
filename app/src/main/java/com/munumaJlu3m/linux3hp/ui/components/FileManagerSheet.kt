@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,13 +30,10 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +72,6 @@ private enum class FileTab {
     SFTP
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileManagerSheet(
     instance: InstalledInstance,
@@ -88,7 +82,6 @@ fun FileManagerSheet(
     val palette = LocalMonoPalette.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var tab by remember { mutableStateOf(if (instance.family.isBsd) FileTab.SFTP else FileTab.LOCAL) }
     var currentRelPath by remember { mutableStateOf(if (instance.family.isBsd) "/" else "/root") }
@@ -192,43 +185,28 @@ fun FileManagerSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = palette.surface,
-        contentColor = palette.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = null
+    AppSheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.files_title),
+        headerTrailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconMiniButton(
+                    icon = Icons.Rounded.CreateNewFolder,
+                    onClick = { showNewFolder = !showNewFolder }
+                )
+                IconMiniButton(
+                    icon = Icons.Rounded.UploadFile,
+                    onClick = { importFileLauncher.launch(arrayOf("*/*")) }
+                )
+            }
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.files_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = palette.textPrimary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IconMiniButton(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        onClick = { showNewFolder = !showNewFolder }
-                    )
-                    IconMiniButton(
-                        icon = Icons.Rounded.UploadFile,
-                        onClick = { importFileLauncher.launch(arrayOf("*/*")) }
-                    )
-                }
-            }
 
             OptionGroup(
                 title = "",
