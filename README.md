@@ -39,16 +39,39 @@ More screenshots: [screens.md](screens.md).
 
 Requires JDK 17+, Android SDK 35 (`minSdk = 26`, `compileSdk = 35`), NDK `28.2.13676358`, and CMake `3.22.1`.
 
+Set `ANDROID_SDK_ROOT` (or create `local.properties` with `sdk.dir=/path/to/Android/Sdk`), then run:
+
 ```bash
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ```
 
-To rebuild `libXlorie.so` and `libproot.so`:
+Debug APKs are written to `app/build/outputs/apk/debug/app-arm64-v8a-debug.apk` and `app/build/outputs/apk/debug/app-x86_64-debug.apk`.
+
+To build signed release APKs (`app-arm64-v8a-release.apk` and `app-x86_64-release.apk`), provide a keystore either via `keystore.properties` in the repo root (gitignored):
+
+```properties
+storeFile=/path/to/3hplinux-release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+or via environment variables (`THREEP_KEYSTORE_PATH`, `THREEP_KEYSTORE_PASSWORD`, `THREEP_KEY_ALIAS`, `THREEP_KEY_PASSWORD`), then run:
+
+```bash
+./gradlew assembleRelease
+apksigner verify --print-certs app/build/outputs/apk/release/app-arm64-v8a-release.apk
+apksigner verify --print-certs app/build/outputs/apk/release/app-x86_64-release.apk
+```
+
+To rebuild `libXlorie.so` and `libproot*.so` from upstream Termux sources:
 
 ```bash
 ./native/build-native.sh
 ```
+
+Architecture notes, project conventions, and current status: [antigravity.md](antigravity.md).
 
 ## License
 

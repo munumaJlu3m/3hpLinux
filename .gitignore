@@ -15,5 +15,4 @@
 *.jks
 *.keystore
 keystore.properties
-antigravity.md
 !gradle/wrapper/gradle-wrapper.jar
